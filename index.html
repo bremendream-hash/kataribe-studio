@@ -1114,13 +1114,13 @@
 
           const sleep = ms => new Promise(r => setTimeout(r, ms));
           let res = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
+          for (let attempt = 0; attempt < 6; attempt++) {
             res = await fetch(url);
             if (res.status === 429) {
-              let waitSec = 3;
+              let waitSec = 4;
               try {
                 const errJson = await res.json();
-                if (errJson.retryAfter) waitSec = Number(errJson.retryAfter) + 0.5;
+                if (errJson.retryAfter) waitSec = Number(errJson.retryAfter) + 0.8;
               } catch {}
               line.status = `待機(${Math.ceil(waitSec)}s)...`;
               renderScript();
@@ -1136,17 +1136,22 @@
             const data = await res.json();
             if (!data.success) throw new Error(data.errorMessage || 'VOICEVOX合成エラー');
             if (data.audioStatusUrl) {
-              for (let i = 0; i < 40; i++) {
+              for (let i = 0; i < 60; i++) {
                 const stRes = await fetch(data.audioStatusUrl);
                 const st = await stRes.json();
                 if (st.isAudioError) throw new Error(st.status || '音声合成に失敗しました');
                 if (st.isAudioReady) break;
-                await sleep(700);
+                await sleep(800);
               }
             }
             const audioUrl = data.wavDownloadUrl || data.mp3DownloadUrl;
             if (!audioUrl) throw new Error('音声URLが取得できませんでした');
-            const audioRes = await fetch(audioUrl);
+            let audioRes = null;
+            for (let a = 0; a < 4; a++) {
+              audioRes = await fetch(audioUrl);
+              if (audioRes.ok) break;
+              await sleep(1000);
+            }
             if (!audioRes.ok) throw new Error(`音声取得失敗 HTTP ${audioRes.status}`);
             arrayBuf = await audioRes.arrayBuffer();
           } else {
