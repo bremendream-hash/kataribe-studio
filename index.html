@@ -1,0 +1,1509 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kataribe Studio - ブラウザ完結 立ち絵・字幕動画スタジオ</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #181b24;
+      --panel-2: #202431;
+      --border: #2d3344;
+      --text: #e8ecf4;
+      --muted: #9aa3b5;
+      --accent: #4ade80;
+      --accent-2: #38bdf8;
+      --danger: #f87171;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      height: 52px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.02em;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(74, 222, 128, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(74, 222, 128, 0.35);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button, select, input, textarea {
+      font-family: inherit;
+      color: var(--text);
+    }
+    .btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: 0.15s;
+    }
+    .btn:hover { border-color: #4b556b; background: #262b3a; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      color: #0b130e;
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+    .btn-primary:hover { background: #22c55e; border-color: #22c55e; }
+    .btn-blue {
+      background: var(--accent-2);
+      color: #08131a;
+      border-color: var(--accent-2);
+      font-weight: 700;
+    }
+    .btn-blue:hover { background: #0ea5e9; border-color: #0ea5e9; }
+    .btn-danger {
+      background: rgba(248, 113, 113, 0.15);
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.4);
+    }
+    .btn-sm { padding: 4px 8px; font-size: 12px; border-radius: 6px; }
+
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 320px 1fr 340px;
+      grid-template-rows: 1fr 220px;
+      min-height: 0;
+    }
+    .pane {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .pane-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255,255,255,0.02);
+      flex-shrink: 0;
+    }
+    .pane-body {
+      padding: 12px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    /* Preview */
+    .preview-pane {
+      background: #090b10;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      min-height: 0;
+    }
+    .preview-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      min-height: 0;
+      position: relative;
+    }
+    canvas#stage {
+      max-width: 100%;
+      max-height: 100%;
+      background: #000;
+      border-radius: 8px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      border: 1px solid var(--border);
+    }
+    .transport {
+      padding: 10px 16px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .time-readout {
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      color: var(--muted);
+      min-width: 105px;
+    }
+    input[type="range"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Script / Timeline */
+    .timeline-pane {
+      grid-column: 1 / 4;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .timeline-bar {
+      height: 44px;
+      background: #12151d;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 4px;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .tl-clip {
+      height: 28px;
+      border-radius: 6px;
+      padding: 0 8px;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.18);
+      flex-shrink: 0;
+      transition: transform 0.1s;
+    }
+    .tl-clip.active {
+      outline: 2px solid #fff;
+      transform: translateY(-1px);
+    }
+    .script-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .script-row {
+      display: grid;
+      grid-template-columns: 32px 130px 1fr 90px 170px;
+      gap: 8px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+    }
+    .script-row.active {
+      border-color: var(--accent-2);
+      background: #232a3b;
+    }
+    .row-idx {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+      font-weight: 700;
+    }
+    select, input[type="text"], input[type="number"], input[type="password"], textarea {
+      background: #12151d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 13px;
+      width: 100%;
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent-2);
+    }
+    .audio-status {
+      font-size: 11px;
+      text-align: center;
+      padding: 3px 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.06);
+      color: var(--muted);
+    }
+    .audio-status.ready {
+      background: rgba(74, 222, 128, 0.16);
+      color: var(--accent);
+    }
+    .audio-status.loading {
+      background: rgba(251, 191, 36, 0.16);
+      color: var(--warn);
+    }
+    .row-actions {
+      display: flex;
+      gap: 4px;
+      justify-content: flex-end;
+    }
+
+    /* Form groups */
+    .group {
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .group:last-child { border-bottom: none; }
+    .label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 6px;
+      font-size: 12px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .tab-btn.active {
+      background: var(--panel-2);
+      color: var(--text);
+      border-color: var(--accent-2);
+      font-weight: 700;
+    }
+    .char-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1f2937;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      z-index: 999;
+      display: none;
+    }
+    @media (max-width: 1050px) {
+      .workspace {
+        grid-template-columns: 260px 1fr 280px;
+      }
+      .script-row {
+        grid-template-columns: 28px 110px 1fr 80px 150px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>🎙️ Kataribe Studio</span>
+      <span class="badge">ブラウザ完結動画スタジオ</span>
+    </div>
+    <div class="header-actions">
+      <select id="aspectSelect" style="width:auto;" title="動画サイズ">
+        <option value="9:16" selected>📱 縦型 9:16 (1080×1920)</option>
+        <option value="16:9">🖥️ 横型 16:9 (1920×1080)</option>
+      </select>
+      <button class="btn" id="btnGenAll">🎙️ 全セリフ音声生成</button>
+      <select id="exportBitrate" style="width:auto;" title="書き出し画質・容量">
+        <option value="2000000" selected>⚡ 軽量・高画質 (2Mbps)</option>
+        <option value="5000000">✨ 最高画質 (5Mbps)</option>
+        <option value="1000000">🪶 超軽量 (1Mbps)</option>
+      </select>
+      <button class="btn btn-blue" id="btnExport">💾 動画を書き出し (MP4)</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- Left Pane: Characters & Assets -->
+    <div class="pane">
+      <div class="pane-header">
+        <span>🎭 キャラクター & 素材</span>
+        <button class="btn btn-sm" id="btnAddChar">＋ キャラ</button>
+      </div>
+      <div class="pane-body">
+        <div class="group">
+          <div class="label">背景設定</div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div>
+              <span class="hint">背景色</span>
+              <input type="color" id="bgColor" value="#1b2838" style="height:32px;padding:2px;" />
+            </div>
+            <div>
+              <span class="hint">背景画像 (任意)</span>
+              <input type="file" id="bgImageInput" accept="image/*" style="font-size:11px;padding:4px;" />
+            </div>
+          </div>
+          <div style="margin-bottom:8px;">
+            <span class="hint">背景動画 (MP4 / WebM)</span>
+            <input type="file" id="bgVideoInput" accept="video/*" style="font-size:11px;padding:4px;" />
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <button class="btn btn-sm" id="btnClearBgMedia">背景画像/動画をクリア</button>
+            <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="bgVideoMute" checked style="width:auto;" /> 動画音声ミュート
+            </label>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label">BGM設定 (MP3 / WAV)</div>
+          <input type="file" id="bgmInput" accept="audio/*" style="font-size:11px;padding:4px;margin-bottom:6px;" />
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="hint">音量</span>
+            <input type="range" id="bgmVolume" min="0" max="1" step="0.05" value="0.2" style="flex:1;" />
+            <span class="hint" id="bgmVolLabel">20%</span>
+          </div>
+        </div>
+
+        <div class="label">キャラクター一覧（立ち絵・口パク・字幕色）</div>
+        <div id="charList"></div>
+      </div>
+    </div>
+
+    <!-- Center: Preview -->
+    <div class="preview-pane">
+      <div class="preview-stage">
+        <canvas id="stage" width="1080" height="1920"></canvas>
+      </div>
+      <div class="transport">
+        <button class="btn btn-primary" id="btnPlay">▶ 再生</button>
+        <button class="btn" id="btnStop">■ 停止</button>
+        <div class="time-readout" id="timeReadout">00:00.0 / 00:00.0</div>
+        <input type="range" id="seekBar" min="0" max="10" step="0.05" value="0" style="flex:1;" />
+      </div>
+    </div>
+
+    <!-- Right Pane: Voice API & Subtitle Settings -->
+    <div class="pane" style="border-right:none;">
+      <div class="pane-header">
+        <span>⚙️ 音声エンジン & テロップ設定</span>
+      </div>
+      <div class="pane-body">
+        <div class="group">
+          <div class="label">音声生成エンジン</div>
+          <select id="ttsProvider" style="margin-bottom:8px;">
+            <option value="voicevox_web">A. VOICEVOX Web API (公開/互換API)</option>
+            <option value="openai">B. OpenAI TTS API (要APIキー)</option>
+            <option value="webspeech">C. ブラウザ標準音声 (プレビュー用)</option>
+          </select>
+
+          <div id="voicevoxSettings">
+            <div class="label">VOICEVOX API エンドポイント</div>
+            <input type="text" id="vvEndpoint" value="https://deprecatedapis.tts.quest/v2/voicevox/audio/" />
+            <p class="hint" style="margin:6px 0 0;">
+              ※公開APIは混雑時にエラーになる場合があります。その場合は各行の「📁音声」ボタンからWAV/MP3を直接読み込むか、OpenAI TTS等に切り替えられます。
+            </p>
+          </div>
+
+          <div id="openaiSettings" style="display:none;">
+            <div class="label">OpenAI API Key (ブラウザ内にのみ保存)</div>
+            <input type="password" id="openaiKey" placeholder="sk-..." />
+            <div class="label" style="margin-top:6px;">ボイス</div>
+            <select id="openaiVoice">
+              <option value="alloy">alloy</option>
+              <option value="echo">echo</option>
+              <option value="fable">fable</option>
+              <option value="onyx">onyx</option>
+              <option value="nova" selected>nova</option>
+              <option value="shimmer">shimmer</option>
+            </select>
+          </div>
+
+          <div id="webspeechSettings" style="display:none;">
+            <p class="hint">
+              APIキー不要でブラウザの読み上げ機能を使って試聴できます（※WebM動画書き出し時の音声録音には非対応のため、書き出し時は音声ファイルを読み込むかVOICEVOX/OpenAIをご利用ください）。
+            </p>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label">字幕（テロップ）共通設定</div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div>
+              <span class="hint">文字サイズ</span>
+              <input type="number" id="subSize" value="54" min="20" max="120" />
+            </div>
+            <div>
+              <span class="hint">表示位置</span>
+              <select id="subPos">
+                <option value="bottom" selected>下部</option>
+                <option value="middle">中央</option>
+                <option value="top">上部</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div>
+              <span class="hint">セリフ間の余白(秒)</span>
+              <input type="number" id="gapSec" value="0.25" min="0" max="3" step="0.05" />
+            </div>
+            <div>
+              <span class="hint">立ち絵サイズ倍率</span>
+              <input type="number" id="charScale" value="1.0" min="0.3" max="2.5" step="0.1" />
+            </div>
+          </div>
+          <div>
+            <span class="hint">キャラ表示モード</span>
+            <select id="charDisplayMode">
+              <option value="auto" selected>自動（縦型=1人 / 横型=左右に並べる）</option>
+              <option value="all">常に全員を並べて表示</option>
+              <option value="active">常に話しているキャラのみ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="label">プロジェクト保存 / 読込</div>
+          <div class="grid-2">
+            <button class="btn btn-sm" id="btnSaveJson">💾 台本保存 (.json)</button>
+            <button class="btn btn-sm" id="btnLoadJson">📂 台本読込</button>
+          </div>
+          <input type="file" id="loadJsonInput" accept=".json" style="display:none;" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom: Timeline & Script -->
+    <div class="timeline-pane">
+      <div class="pane-header">
+        <span>📝 台本 & タイムライン（上のバーをクリックで頭出し）</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm btn-primary" id="btnAddLine">＋ セリフを追加</button>
+        </div>
+      </div>
+      <div class="timeline-bar" id="timelineBar"></div>
+      <div class="script-list" id="scriptList"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ===== State =====
+    const state = {
+      aspect: '9:16',
+      bgColor: '#1b2838',
+      bgImage: null,
+      bgVideo: null,
+      bgVideoMuted: true,
+      bgmBuffer: null,
+      bgmVolume: 0.2,
+      subSize: 54,
+      subPos: 'bottom',
+      gapSec: 0.25,
+      charScale: 1.0,
+      charDisplayMode: 'auto',
+      isPlaying: false,
+      isExporting: false,
+      currentTime: 0,
+      activeLineId: null,
+      speakingLineId: null,
+      characters: [
+        {
+          id: 'zunda',
+          name: 'ずんだ風',
+          speakerId: 3, // VOICEVOX: ずんだもん(ノーマル)
+          color: '#4ade80',
+          stroke: '#064e3b',
+          bodyColor: '#86efac',
+          x: 0.78,
+          y: 0.62,
+          flipX: false,
+          imgClosed: null,
+          imgOpen: null
+        },
+        {
+          id: 'metan',
+          name: 'めたん風',
+          speakerId: 2, // VOICEVOX: 四国めたん(ノーマル)
+          color: '#f472b6',
+          stroke: '#500724',
+          bodyColor: '#fbcfe8',
+          x: 0.22,
+          y: 0.62,
+          flipX: false,
+          imgClosed: null,
+          imgOpen: null
+        }
+      ],
+      lines: [
+        {
+          id: crypto.randomUUID(),
+          charId: 'zunda',
+          text: 'おはよう！Kataribe Studioへようこそ！ブラウザだけで動画が作れるよ！',
+          duration: 3.2,
+          audioBuffer: null,
+          envelope: [], // 0..1 amplitude samples per 50ms
+          status: '未生成'
+        },
+        {
+          id: crypto.randomUUID(),
+          charId: 'metan',
+          text: '立ち絵の口パクや、縦型ショート動画の書き出しにも対応しているわ。',
+          duration: 3.5,
+          audioBuffer: null,
+          envelope: [],
+          status: '未生成'
+        },
+        {
+          id: crypto.randomUUID(),
+          charId: 'zunda',
+          text: '右上の「全セリフ音声生成」を押して試してみてね！',
+          duration: 2.8,
+          audioBuffer: null,
+          envelope: [],
+          status: '未生成'
+        }
+      ]
+    };
+
+    // ===== Audio Context =====
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    // ===== DOM Refs =====
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const charListEl = document.getElementById('charList');
+    const scriptListEl = document.getElementById('scriptList');
+    const timelineBarEl = document.getElementById('timelineBar');
+    const seekBar = document.getElementById('seekBar');
+    const timeReadout = document.getElementById('timeReadout');
+    const toastEl = document.getElementById('toast');
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.style.display = 'block';
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => { toastEl.style.display = 'none'; }, 3500);
+    }
+
+    // ===== Timing Helpers =====
+    function computeTimeline() {
+      let t = 0;
+      const items = [];
+      for (const line of state.lines) {
+        const start = t;
+        const dur = Math.max(0.5, line.audioBuffer ? line.audioBuffer.duration : line.duration);
+        const end = start + dur;
+        items.push({ line, start, end, dur });
+        t = end + state.gapSec;
+      }
+      const total = items.length ? items[items.length - 1].end : 0;
+      return { items, total };
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = (sec % 60).toFixed(1).padStart(4, '0');
+      return `${String(m).padStart(2, '0')}:${s}`;
+    }
+
+    // ===== Envelope (Lip-sync) =====
+    function buildEnvelope(audioBuffer) {
+      const data = audioBuffer.getChannelData(0);
+      const sampleRate = audioBuffer.sampleRate;
+      const step = Math.floor(sampleRate * 0.05); // 50ms
+      const env = [];
+      for (let i = 0; i < data.length; i += step) {
+        let sum = 0;
+        const end = Math.min(i + step, data.length);
+        for (let j = i; j < end; j++) sum += data[j] * data[j];
+        const rms = Math.sqrt(sum / (end - i));
+        env.push(Math.min(1, rms * 4.5));
+      }
+      return env;
+    }
+
+    function getLipOpenAmount(line, localTime) {
+      if (!line) return 0;
+      if (line.envelope && line.envelope.length > 0) {
+        const idx = Math.floor(localTime / 0.05);
+        return line.envelope[idx] || 0;
+      }
+      if (document.getElementById('ttsProvider').value === 'webspeech') {
+        return (state.isPlaying && state.speakingLineId === line.id)
+          ? (Math.sin(localTime * 18) > 0 ? 0.85 : 0.1)
+          : 0;
+      }
+      return 0;
+    }
+
+    // ===== Render Canvas =====
+    function wrapText(ctx, text, maxWidth) {
+      const lines = [];
+      let current = '';
+      for (const ch of text) {
+        if (ch === '\n') {
+          lines.push(current);
+          current = '';
+          continue;
+        }
+        const test = current + ch;
+        if (ctx.measureText(test).width > maxWidth && current.length > 0) {
+          lines.push(current);
+          current = ch;
+        } else {
+          current = test;
+        }
+      }
+      if (current) lines.push(current);
+      return lines;
+    }
+
+    function drawDefaultChar(ctx, char, cx, cy, scale, mouthOpen) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+
+      // Body
+      ctx.fillStyle = char.bodyColor || '#86efac';
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.roundRect(-140, 110, 280, 260, 80);
+      ctx.fill();
+      ctx.stroke();
+
+      // Head
+      ctx.fillStyle = '#fff5eb';
+      ctx.beginPath();
+      ctx.arc(0, 0, 155, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hair / Accent
+      ctx.fillStyle = char.color;
+      ctx.beginPath();
+      ctx.arc(0, -40, 158, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Eyes (blink occasionally)
+      const blink = Math.sin(state.currentTime * 1.7) > 0.96;
+      ctx.fillStyle = '#111827';
+      if (blink) {
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(-80, -10); ctx.lineTo(-35, -10);
+        ctx.moveTo(35, -10); ctx.lineTo(80, -10);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(-55, -10, 16, 0, Math.PI * 2);
+        ctx.arc(55, -10, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Mouth
+      ctx.fillStyle = '#e11d48';
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 6;
+      if (mouthOpen > 0.18) {
+        const h = 14 + mouthOpen * 26;
+        ctx.beginPath();
+        ctx.ellipse(0, 58, 28, h, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(-22, 58);
+        ctx.quadraticCurveTo(0, 68, 22, 58);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function renderFrame(timeSec) {
+      const W = canvas.width;
+      const H = canvas.height;
+
+      // Background
+      ctx.fillStyle = state.bgColor;
+      ctx.fillRect(0, 0, W, H);
+      if (state.bgVideo && state.bgVideo.readyState >= 2) {
+        const vid = state.bgVideo;
+        const scale = Math.max(W / vid.videoWidth, H / vid.videoHeight);
+        const dw = vid.videoWidth * scale;
+        const dh = vid.videoHeight * scale;
+        ctx.drawImage(vid, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      } else if (state.bgImage) {
+        const img = state.bgImage;
+        const scale = Math.max(W / img.width, H / img.height);
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      }
+
+      const { items, total } = computeTimeline();
+      const activeItem = items.find(it => timeSec >= it.start && timeSec <= it.end);
+
+      // Character(s)
+      const activeChar = activeItem
+        ? state.characters.find(c => c.id === activeItem.line.charId) || state.characters[0]
+        : state.characters[0];
+
+      const showAll = state.charDisplayMode === 'all' || (state.charDisplayMode === 'auto' && state.aspect === '16:9');
+      const drawSingleChar = (c, overrideX = null) => {
+        const isSpeakingChar = activeItem && activeChar && c.id === activeChar.id;
+        const localT = isSpeakingChar ? (timeSec - activeItem.start) : 0;
+        const mouth = isSpeakingChar ? getLipOpenAmount(activeItem.line, localT) : 0;
+        const cx = W * (overrideX !== null ? overrideX : c.x);
+        const cy = H * c.y;
+        const img = (mouth > 0.18 && c.imgOpen) ? c.imgOpen : c.imgClosed;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (c.flipX) ctx.scale(-1, 1);
+
+        if (img) {
+          const baseScale = (Math.min(W, H) * 0.55) / Math.max(img.width, img.height) * state.charScale;
+          const dw = img.width * baseScale;
+          const dh = img.height * baseScale;
+          ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+        } else {
+          const scale = (state.aspect === '9:16' ? 1.3 : 1.0) * state.charScale;
+          drawDefaultChar(ctx, c, 0, 0, scale, mouth);
+        }
+        ctx.restore();
+      };
+
+      if (showAll) {
+        state.characters.filter(c => !activeChar || c.id !== activeChar.id).forEach(c => drawSingleChar(c));
+        if (activeChar) drawSingleChar(activeChar);
+      } else if (activeChar) {
+        const useCenter = state.charDisplayMode === 'auto' && state.aspect === '9:16';
+        drawSingleChar(activeChar, useCenter ? 0.5 : null);
+      }
+
+      // Subtitle
+      if (activeItem && activeItem.line.text.trim()) {
+        const fontSize = state.subSize * (state.aspect === '9:16' ? 1 : 0.95);
+        ctx.font = `900 ${fontSize}px "Noto Sans JP", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const maxWidth = W * 0.86;
+        const wrapped = wrapText(ctx, activeItem.line.text, maxWidth);
+        const lineHeight = fontSize * 1.35;
+        const totalH = wrapped.length * lineHeight;
+
+        let baseY = H * 0.82;
+        if (state.subPos === 'top') baseY = H * 0.16;
+        if (state.subPos === 'middle') baseY = H * 0.50;
+
+        // Subtle backing box
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        const boxPad = 24;
+        ctx.beginPath();
+        ctx.roundRect(W * 0.05, baseY - totalH / 2 - boxPad / 2, W * 0.90, totalH + boxPad, 20);
+        ctx.fill();
+
+        wrapped.forEach((txt, i) => {
+          const y = baseY - totalH / 2 + lineHeight * (i + 0.5);
+          ctx.lineWidth = Math.max(8, fontSize * 0.18);
+          ctx.strokeStyle = activeChar ? activeChar.stroke : '#000000';
+          ctx.lineJoin = 'round';
+          ctx.strokeText(txt, W / 2, y);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(txt, W / 2, y);
+        });
+      }
+
+      // Update UI readout
+      seekBar.max = Math.max(0.5, total).toFixed(2);
+      seekBar.value = timeSec.toFixed(2);
+      timeReadout.textContent = `${formatTime(timeSec)} / ${formatTime(total)}`;
+    }
+
+    // ===== Playback Engine =====
+    let rafId = null;
+    let playStartWall = 0;
+    let playOffset = 0;
+    let scheduledSources = [];
+
+    function stopPlayback() {
+      state.isPlaying = false;
+      state.speakingLineId = null;
+      cancelAnimationFrame(rafId);
+      scheduledSources.forEach(s => { try { s.stop(); } catch {} });
+      scheduledSources = [];
+      if (state.bgVideo) state.bgVideo.pause();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      document.getElementById('btnPlay').textContent = '▶ 再生';
+      renderFrame(state.currentTime);
+    }
+
+    function startPlayback(destNode = null, onEnded = null) {
+      let { items, total } = computeTimeline();
+      if (total <= 0) return;
+
+      const ctxAudio = getAudioCtx();
+      stopPlayback();
+      state.isPlaying = true;
+      document.getElementById('btnPlay').textContent = '⏸ 一時停止';
+
+      const startAt = state.currentTime >= total ? 0 : state.currentTime;
+      playOffset = startAt;
+      playStartWall = performance.now();
+      const audioBase = ctxAudio.currentTime;
+
+      // Background video sync
+      if (state.bgVideo) {
+        state.bgVideo.muted = state.bgVideoMuted;
+        if (state.bgVideo.duration) {
+          state.bgVideo.currentTime = startAt % state.bgVideo.duration;
+        }
+        state.bgVideo.play().catch(() => {});
+      }
+
+      // Schedule line audio
+      for (const it of items) {
+        if (it.end <= startAt) continue;
+        if (it.line.audioBuffer) {
+          const src = ctxAudio.createBufferSource();
+          src.buffer = it.line.audioBuffer;
+          src.connect(ctxAudio.destination);
+          if (destNode) src.connect(destNode);
+
+          const delay = Math.max(0, it.start - startAt);
+          const offsetInBuf = Math.max(0, startAt - it.start);
+          src.start(audioBase + delay, offsetInBuf);
+          scheduledSources.push(src);
+        }
+      }
+
+      // Schedule BGM
+      if (state.bgmBuffer) {
+        const bgmSrc = ctxAudio.createBufferSource();
+        bgmSrc.buffer = state.bgmBuffer;
+        bgmSrc.loop = true;
+        const gain = ctxAudio.createGain();
+        gain.gain.value = state.bgmVolume;
+        bgmSrc.connect(gain);
+        gain.connect(ctxAudio.destination);
+        if (destNode) gain.connect(destNode);
+        bgmSrc.start(audioBase, startAt % state.bgmBuffer.duration);
+        scheduledSources.push(bgmSrc);
+      }
+
+      const isWebSpeech = document.getElementById('ttsProvider').value === 'webspeech' && !destNode;
+      const spokenIds = new Set();
+
+      function tick() {
+        if (!state.isPlaying) return;
+        const elapsed = (performance.now() - playStartWall) / 1000;
+        const nextTime = playOffset + elapsed;
+
+        if (isWebSpeech && 'speechSynthesis' in window) {
+          const active = items.find(it => nextTime >= it.start && nextTime <= it.end);
+          if (active && !active.line.audioBuffer && !spokenIds.has(active.line.id) && !window.speechSynthesis.speaking) {
+            spokenIds.add(active.line.id);
+            const targetLine = active.line;
+            const activeStart = active.start;
+            const u = new SpeechSynthesisUtterance(targetLine.text);
+            u.lang = 'ja-JP';
+            state.speakingLineId = targetLine.id;
+            u.onend = () => {
+              if (state.speakingLineId === targetLine.id) {
+                state.speakingLineId = null;
+              }
+              if (!state.isPlaying) return;
+              const nowT = playOffset + (performance.now() - playStartWall) / 1000;
+              const actualDur = Math.max(0.4, nowT - activeStart);
+              targetLine.duration = actualDur;
+              playOffset = activeStart + actualDur;
+              playStartWall = performance.now();
+              const updated = computeTimeline();
+              items = updated.items;
+              total = updated.total;
+              renderScript();
+            };
+            window.speechSynthesis.speak(u);
+          }
+        }
+
+        if (nextTime >= total) {
+          if (isWebSpeech && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+            state.currentTime = total;
+            renderFrame(state.currentTime);
+            rafId = requestAnimationFrame(tick);
+            return;
+          }
+          state.currentTime = total;
+          renderFrame(state.currentTime);
+          stopPlayback();
+          if (onEnded) onEnded();
+          return;
+        }
+
+        state.currentTime = nextTime;
+        renderFrame(state.currentTime);
+        rafId = requestAnimationFrame(tick);
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+
+    // ===== Export MP4 / WebM =====
+    async function exportVideo() {
+      const { total } = computeTimeline();
+      if (total <= 0) return showToast('セリフがありません');
+      if (state.isExporting) return;
+
+      const mp4Types = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4;codecs=h264,aac',
+        'video/mp4'
+      ];
+      const webmTypes = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm'
+      ];
+      let mimeType = mp4Types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+      let ext = 'mp4';
+      if (!mimeType) {
+        mimeType = webmTypes.find(t => MediaRecorder.isTypeSupported(t)) || '';
+        ext = 'webm';
+      }
+      if (!mimeType) return showToast('このブラウザは動画録画に対応していません');
+
+      const bitrate = parseInt(document.getElementById('exportBitrate').value || '2000000', 10);
+
+      state.isExporting = true;
+      const btn = document.getElementById('btnExport');
+      btn.disabled = true;
+      btn.textContent = `⏳ 書き出し中 (${ext.toUpperCase()})...`;
+
+      const ctxAudio = getAudioCtx();
+      const dest = ctxAudio.createMediaStreamDestination();
+      const canvasStream = canvas.captureStream(30);
+      const combined = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...dest.stream.getAudioTracks()
+      ]);
+
+      const recorder = new MediaRecorder(combined, { mimeType, videoBitsPerSecond: bitrate });
+      const chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kataribe_video_${Date.now()}.${ext}`;
+        a.click();
+        URL.revokeObjectURL(url);
+        state.isExporting = false;
+        btn.disabled = false;
+        btn.textContent = '💾 動画を書き出し (MP4)';
+        showToast(ext === 'mp4'
+          ? 'MP4動画の書き出しが完了しました！'
+          : 'WebM形式で保存しました（お使いのChromeがMP4直接録画に非対応のため）');
+      };
+
+      state.currentTime = 0;
+      recorder.start();
+      startPlayback(dest, () => {
+        setTimeout(() => recorder.stop(), 200);
+      });
+    }
+
+    // ===== TTS Generation =====
+    async function generateAudioForLine(line) {
+      const provider = document.getElementById('ttsProvider').value;
+      const char = state.characters.find(c => c.id === line.charId) || state.characters[0];
+
+      if (provider === 'webspeech') {
+        line.duration = Math.max(2.0, line.text.length * 0.22 + 0.6);
+        line.status = '標準音声(試聴)';
+        renderScript();
+        return;
+      }
+
+      line.status = '生成中...';
+      renderScript();
+
+      try {
+        let arrayBuf = null;
+
+        if (provider === 'voicevox_web') {
+          const endpoint = document.getElementById('vvEndpoint').value.trim();
+          const url = `${endpoint}?speaker=${char.speakerId}&text=${encodeURIComponent(line.text)}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          arrayBuf = await res.arrayBuffer();
+        } else if (provider === 'openai') {
+          const key = document.getElementById('openaiKey').value.trim();
+          if (!key) throw new Error('OpenAI API Keyを入力してください');
+          const voice = document.getElementById('openaiVoice').value;
+          const res = await fetch('https://api.openai.com/v1/audio/speech', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${key}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              model: 'tts-1',
+              input: line.text,
+              voice
+            })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          arrayBuf = await res.arrayBuffer();
+        }
+
+        const ctxAudio = getAudioCtx();
+        const audioBuffer = await ctxAudio.decodeAudioData(arrayBuf);
+        line.audioBuffer = audioBuffer;
+        line.duration = audioBuffer.duration;
+        line.envelope = buildEnvelope(audioBuffer);
+        line.status = '完了';
+      } catch (err) {
+        console.error(err);
+        line.status = '失敗(ファイル可)';
+        showToast(`音声生成エラー: ${err.message}`);
+      }
+      renderScript();
+      renderFrame(state.currentTime);
+    }
+
+    // ===== UI Rendering =====
+    function renderCharacters() {
+      charListEl.innerHTML = '';
+      state.characters.forEach((c, idx) => {
+        const card = document.createElement('div');
+        card.className = 'char-card';
+        card.innerHTML = `
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+            <input type="text" value="${c.name}" data-field="name" style="font-weight:700;" />
+            <input type="color" value="${c.color}" data-field="color" style="width:38px;height:30px;padding:1px;" title="テーマ色" />
+            <input type="color" value="${c.stroke}" data-field="stroke" style="width:38px;height:30px;padding:1px;" title="字幕フチ色" />
+          </div>
+          <div class="grid-2" style="margin-bottom:6px;">
+            <div>
+              <span class="hint">VOICEVOX ID</span>
+              <input type="number" value="${c.speakerId}" data-field="speakerId" min="0" max="100" />
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:4px;">
+              <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                <input type="checkbox" ${c.flipX ? 'checked' : ''} data-field="flipX" style="width:auto;" /> 左右反転
+              </label>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-bottom:6px;">
+            <div>
+              <span class="hint">X位置(0左-1右)</span>
+              <input type="number" value="${c.x}" data-field="x" min="0.0" max="1.0" step="0.05" />
+            </div>
+            <div>
+              <span class="hint">Y位置(0上-1下)</span>
+              <input type="number" value="${c.y}" data-field="y" min="0.1" max="1.0" step="0.05" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <label class="btn btn-sm" style="justify-content:center;">
+              🖼️ 通常立ち絵
+              <input type="file" accept="image/*" data-img="imgClosed" style="display:none;" />
+            </label>
+            <label class="btn btn-sm" style="justify-content:center;">
+              😮 口開け立ち絵
+              <input type="file" accept="image/*" data-img="imgOpen" style="display:none;" />
+            </label>
+          </div>
+        `;
+        card.querySelectorAll('input[data-field]').forEach(inp => {
+          inp.addEventListener('change', e => {
+            const f = e.target.dataset.field;
+            if (f === 'flipX') {
+              c.flipX = e.target.checked;
+            } else {
+              c[f] = (f === 'speakerId' || f === 'x' || f === 'y') ? parseFloat(e.target.value) : e.target.value;
+            }
+            renderScript();
+            renderFrame(state.currentTime);
+          });
+        });
+        card.querySelectorAll('input[data-img]').forEach(inp => {
+          inp.addEventListener('change', e => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const img = new Image();
+            img.onload = () => {
+              c[e.target.dataset.img] = img;
+              renderFrame(state.currentTime);
+              showToast(`${c.name} の画像を読み込みました`);
+            };
+            img.src = URL.createObjectURL(file);
+          });
+        });
+        charListEl.appendChild(card);
+      });
+    }
+
+    function renderScript() {
+      const { items } = computeTimeline();
+      timelineBarEl.innerHTML = '';
+      scriptListEl.innerHTML = '';
+
+      items.forEach((it, idx) => {
+        const line = it.line;
+        const char = state.characters.find(c => c.id === line.charId) || state.characters[0];
+
+        // Timeline clip
+        const clip = document.createElement('div');
+        clip.className = 'tl-clip' + (state.activeLineId === line.id ? ' active' : '');
+        clip.style.width = `${Math.max(55, it.dur * 48)}px`;
+        clip.style.background = char ? `${char.color}33` : '#334155';
+        clip.style.borderColor = char ? char.color : '#64748b';
+        clip.textContent = `${idx + 1}. ${line.text}`;
+        clip.onclick = () => {
+          state.activeLineId = line.id;
+          state.currentTime = it.start;
+          renderFrame(state.currentTime);
+          renderScript();
+        };
+        timelineBarEl.appendChild(clip);
+
+        // Script row
+        const row = document.createElement('div');
+        row.className = 'script-row' + (state.activeLineId === line.id ? ' active' : '');
+
+        const charOpts = state.characters.map(c =>
+          `<option value="${c.id}" ${c.id === line.charId ? 'selected' : ''}>${c.name}</option>`
+        ).join('');
+
+        const statusCls = line.status === '完了' ? 'ready' : (line.status === '生成中...' ? 'loading' : '');
+
+        row.innerHTML = `
+          <div class="row-idx">${idx + 1}</div>
+          <select class="sel-char">${charOpts}</select>
+          <input type="text" class="inp-text" value="${line.text.replace(/"/g, '&quot;')}" placeholder="セリフを入力..." />
+          <div class="audio-status ${statusCls}">${line.status} (${it.dur.toFixed(1)}s)</div>
+          <div class="row-actions">
+            <button class="btn btn-sm btn-gen" title="この行の音声を生成">🎙️</button>
+            <label class="btn btn-sm" title="WAV/MP3を手動読込">📁<input type="file" accept="audio/*" class="inp-audio" style="display:none;" /></label>
+            <button class="btn btn-sm btn-danger btn-del" title="削除">✕</button>
+          </div>
+        `;
+
+        row.querySelector('.sel-char').onchange = e => {
+          line.charId = e.target.value;
+          renderScript();
+          renderFrame(state.currentTime);
+        };
+        row.querySelector('.inp-text').oninput = e => {
+          line.text = e.target.value;
+          renderFrame(state.currentTime);
+        };
+        row.querySelector('.btn-gen').onclick = () => generateAudioForLine(line);
+        row.querySelector('.inp-audio').onchange = async e => {
+          const file = e.target.files[0];
+          if (!file) return;
+          try {
+            const buf = await file.arrayBuffer();
+            const audioBuffer = await getAudioCtx().decodeAudioData(buf);
+            line.audioBuffer = audioBuffer;
+            line.duration = audioBuffer.duration;
+            line.envelope = buildEnvelope(audioBuffer);
+            line.status = '完了';
+            renderScript();
+            renderFrame(state.currentTime);
+            showToast('音声ファイルを読み込みました');
+          } catch {
+            showToast('音声ファイルの読み込みに失敗しました');
+          }
+        };
+        row.querySelector('.btn-del').onclick = () => {
+          state.lines = state.lines.filter(l => l.id !== line.id);
+          renderScript();
+          renderFrame(state.currentTime);
+        };
+
+        scriptListEl.appendChild(row);
+      });
+    }
+
+    // ===== Event Bindings =====
+    document.getElementById('aspectSelect').onchange = e => {
+      state.aspect = e.target.value;
+      if (state.aspect === '9:16') {
+        canvas.width = 1080;
+        canvas.height = 1920;
+      } else {
+        canvas.width = 1920;
+        canvas.height = 1080;
+      }
+      renderFrame(state.currentTime);
+    };
+
+    document.getElementById('bgColor').oninput = e => {
+      state.bgColor = e.target.value;
+      renderFrame(state.currentTime);
+    };
+
+    document.getElementById('bgImageInput').onchange = e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const img = new Image();
+      img.onload = () => {
+        state.bgImage = img;
+        renderFrame(state.currentTime);
+        showToast('背景画像を読み込みました');
+      };
+      img.src = URL.createObjectURL(f);
+    };
+    document.getElementById('bgVideoInput').onchange = e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      if (state.bgVideo) {
+        state.bgVideo.pause();
+        URL.revokeObjectURL(state.bgVideo.src);
+      }
+      const vid = document.createElement('video');
+      vid.src = URL.createObjectURL(f);
+      vid.loop = true;
+      vid.playsInline = true;
+      vid.muted = state.bgVideoMuted;
+      vid.onloadeddata = () => {
+        state.bgVideo = vid;
+        if (vid.duration) vid.currentTime = state.currentTime % vid.duration;
+      };
+      vid.onseeked = () => {
+        if (!state.isPlaying) renderFrame(state.currentTime);
+      };
+      vid.load();
+      showToast('背景動画を読み込みました');
+    };
+    document.getElementById('bgVideoMute').onchange = e => {
+      state.bgVideoMuted = e.target.checked;
+      if (state.bgVideo) state.bgVideo.muted = state.bgVideoMuted;
+    };
+    document.getElementById('btnClearBgMedia').onclick = () => {
+      state.bgImage = null;
+      if (state.bgVideo) {
+        state.bgVideo.pause();
+        URL.revokeObjectURL(state.bgVideo.src);
+        state.bgVideo = null;
+      }
+      document.getElementById('bgImageInput').value = '';
+      document.getElementById('bgVideoInput').value = '';
+      renderFrame(state.currentTime);
+      showToast('背景画像/動画をクリアしました');
+    };
+
+    document.getElementById('bgmInput').onchange = async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const buf = await f.arrayBuffer();
+      state.bgmBuffer = await getAudioCtx().decodeAudioData(buf);
+      showToast('BGMを読み込みました');
+    };
+    document.getElementById('bgmVolume').oninput = e => {
+      state.bgmVolume = parseFloat(e.target.value);
+      document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
+    };
+
+    document.getElementById('ttsProvider').onchange = e => {
+      const v = e.target.value;
+      document.getElementById('voicevoxSettings').style.display = v === 'voicevox_web' ? 'block' : 'none';
+      document.getElementById('openaiSettings').style.display = v === 'openai' ? 'block' : 'none';
+      document.getElementById('webspeechSettings').style.display = v === 'webspeech' ? 'block' : 'none';
+    };
+
+    document.getElementById('subSize').oninput = e => {
+      state.subSize = parseInt(e.target.value || '54', 10);
+      renderFrame(state.currentTime);
+    };
+    document.getElementById('subPos').onchange = e => {
+      state.subPos = e.target.value;
+      renderFrame(state.currentTime);
+    };
+    document.getElementById('gapSec').oninput = e => {
+      state.gapSec = parseFloat(e.target.value || '0.25');
+      renderScript();
+      renderFrame(state.currentTime);
+    };
+    document.getElementById('charScale').oninput = e => {
+      state.charScale = parseFloat(e.target.value || '1');
+      renderFrame(state.currentTime);
+    };
+    document.getElementById('charDisplayMode').onchange = e => {
+      state.charDisplayMode = e.target.value;
+      renderFrame(state.currentTime);
+    };
+
+    document.getElementById('btnAddChar').onclick = () => {
+      state.characters.push({
+        id: crypto.randomUUID(),
+        name: `キャラ${state.characters.length + 1}`,
+        speakerId: 1,
+        color: '#38bdf8',
+        stroke: '#0c4a6e',
+        bodyColor: '#bae6fd',
+        x: 0.5,
+        y: 0.62,
+        flipX: false,
+        imgClosed: null,
+        imgOpen: null
+      });
+      renderCharacters();
+      renderScript();
+      renderFrame(state.currentTime);
+    };
+
+    document.getElementById('btnAddLine').onclick = () => {
+      state.lines.push({
+        id: crypto.randomUUID(),
+        charId: state.characters[0]?.id || '',
+        text: '新しいセリフです。',
+        duration: 2.5,
+        audioBuffer: null,
+        envelope: [],
+        status: '未生成'
+      });
+      renderScript();
+      renderFrame(state.currentTime);
+    };
+
+    document.getElementById('btnGenAll').onclick = async () => {
+      for (const line of state.lines) {
+        await generateAudioForLine(line);
+      }
+      showToast('全セリフの音声処理が完了しました');
+    };
+
+    document.getElementById('btnPlay').onclick = () => {
+      if (state.isPlaying) {
+        stopPlayback();
+      } else {
+        startPlayback();
+      }
+    };
+    document.getElementById('btnStop').onclick = () => {
+      state.currentTime = 0;
+      stopPlayback();
+    };
+    seekBar.oninput = e => {
+      state.currentTime = parseFloat(e.target.value);
+      if (state.isPlaying) stopPlayback();
+      if (state.bgVideo && state.bgVideo.duration) {
+        state.bgVideo.currentTime = state.currentTime % state.bgVideo.duration;
+      }
+      renderFrame(state.currentTime);
+    };
+
+    document.getElementById('btnExport').onclick = exportVideo;
+
+    document.getElementById('btnSaveJson').onclick = () => {
+      const data = {
+        aspect: state.aspect,
+        bgColor: state.bgColor,
+        subSize: state.subSize,
+        subPos: state.subPos,
+        gapSec: state.gapSec,
+        characters: state.characters.map(c => ({ ...c, imgClosed: null, imgOpen: null })),
+        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration }))
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'kataribe_project.json';
+      a.click();
+    };
+    document.getElementById('btnLoadJson').onclick = () => document.getElementById('loadJsonInput').click();
+    document.getElementById('loadJsonInput').onchange = async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const data = JSON.parse(await f.text());
+      state.aspect = data.aspect || '9:16';
+      state.bgColor = data.bgColor || '#1b2838';
+      state.subSize = data.subSize || 54;
+      state.subPos = data.subPos || 'bottom';
+      state.gapSec = data.gapSec ?? 0.25;
+      if (data.characters) state.characters = data.characters;
+      if (data.lines) {
+        state.lines = data.lines.map(l => ({ ...l, audioBuffer: null, envelope: [], status: '未生成' }));
+      }
+      renderCharacters();
+      renderScript();
+      renderFrame(0);
+      showToast('台本を読み込みました');
+    };
+
+    // Init
+    renderCharacters();
+    renderScript();
+    renderFrame(0);
+  </script>
+</body>
+</html>
