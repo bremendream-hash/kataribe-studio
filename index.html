@@ -471,9 +471,10 @@
             </div>
           </div>
           <div style="margin-bottom:8px;">
-            <span class="hint">背景動画 (MP4 / WebM)</span>
-            <input type="file" id="bgVideoInput" accept="video/*" style="font-size:11px;padding:4px;" />
+            <span class="hint">背景動画を追加 (MP4 / WebM・複数選択可)</span>
+            <input type="file" id="bgVideoInput" accept="video/*" multiple style="font-size:11px;padding:4px;" />
           </div>
+          <div id="bgClipList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;"></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
             <button class="btn btn-sm" id="btnClearBgMedia">背景画像/動画をクリア</button>
             <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
@@ -481,7 +482,7 @@
             </label>
           </div>
           <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="matchBgVideoDur" style="width:auto;" /> 背景動画の長さまで再生・書き出しする
+            <input type="checkbox" id="matchBgVideoDur" style="width:auto;" /> 背景動画の合計長さまで再生・書き出し
           </label>
           <div class="hint" id="bgVideoInfo" style="margin-top:4px;color:var(--accent-2);"></div>
         </div>
@@ -649,8 +650,7 @@
       bgColor: '#1b2838',
       bgImage: null,
       bgImageBlob: null,
-      bgVideo: null,
-      bgVideoBlob: null,
+      bgClips: [],
       bgVideoMuted: true,
       matchBgVideoDuration: false,
       bgmBuffer: null,
@@ -755,6 +755,37 @@
     }
 
     // ===== Timing Helpers =====
+    function getBgClipLen(c) {
+      const start = Math.max(0, Number(c.trimStart) || 0);
+      const end = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 0);
+      return Math.max(0.1, end - start);
+    }
+
+    function getTotalBgClipsDuration() {
+      return state.bgClips.reduce((sum, c) => sum + (c.video && Number.isFinite(c.duration) ? getBgClipLen(c) : 0), 0);
+    }
+
+    function getActiveBgClipAt(timeSec) {
+      const valid = state.bgClips.filter(c => c.video && Number.isFinite(c.duration));
+      if (valid.length === 0) return null;
+      const totalDur = valid.reduce((sum, c) => sum + getBgClipLen(c), 0);
+      if (totalDur <= 0) return null;
+      const t = state.matchBgVideoDuration
+        ? Math.min(Math.max(0, timeSec), Math.max(0, totalDur - 0.001))
+        : (Math.max(0, timeSec) % totalDur);
+      let acc = 0;
+      for (const c of valid) {
+        const len = getBgClipLen(c);
+        if (t < acc + len || c === valid[valid.length - 1]) {
+          const localOffset = Math.min(len - 0.001, Math.max(0, t - acc));
+          const videoTime = (Number(c.trimStart) || 0) + localOffset;
+          return { clip: c, videoTime };
+        }
+        acc += len;
+      }
+      return null;
+    }
+
     function computeTimeline() {
       let t = 0;
       const items = [];
@@ -767,8 +798,9 @@
         t = end + gap;
       }
       let total = items.length ? items[items.length - 1].end : 0;
-      if (state.matchBgVideoDuration && state.bgVideo && Number.isFinite(state.bgVideo.duration)) {
-        total = Math.max(total, state.bgVideo.duration);
+      const bgTotal = getTotalBgClipsDuration();
+      if (state.matchBgVideoDuration && bgTotal > 0) {
+        total = Math.max(total, bgTotal);
       }
       return { items, total };
     }
@@ -901,12 +933,18 @@
       // Background
       ctx.fillStyle = state.bgColor;
       ctx.fillRect(0, 0, W, H);
-      if (state.bgVideo && state.bgVideo.readyState >= 2) {
-        const vid = state.bgVideo;
-        const scale = Math.max(W / vid.videoWidth, H / vid.videoHeight);
-        const dw = vid.videoWidth * scale;
-        const dh = vid.videoHeight * scale;
-        ctx.drawImage(vid, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      const activeBg = getActiveBgClipAt(timeSec);
+      if (activeBg && activeBg.clip.video) {
+        const vid = activeBg.clip.video;
+        if (!state.isPlaying && Math.abs(vid.currentTime - activeBg.videoTime) > 0.08) {
+          try { vid.currentTime = activeBg.videoTime; } catch {}
+        }
+        if (vid.readyState >= 2) {
+          const scale = Math.max(W / vid.videoWidth, H / vid.videoHeight);
+          const dw = vid.videoWidth * scale;
+          const dh = vid.videoHeight * scale;
+          ctx.drawImage(vid, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        }
       } else if (state.bgImage) {
         const img = state.bgImage;
         const scale = Math.max(W / img.width, H / img.height);
@@ -1004,13 +1042,58 @@
     let playOffset = 0;
     let scheduledSources = [];
 
+    function ensureBgClipAudio(vid, ctxAudio, destNode) {
+      if (!vid) return;
+      try {
+        vid.muted = false;
+        if (!vid._audioSrc) {
+          vid._audioSrc = ctxAudio.createMediaElementSource(vid);
+          vid._gainNode = ctxAudio.createGain();
+          vid._audioSrc.connect(vid._gainNode);
+          vid._gainNode.connect(ctxAudio.destination);
+        }
+        vid._gainNode.gain.value = state.bgVideoMuted ? 0 : state.bgVideoVolume;
+        if (destNode && vid._lastDest !== destNode) {
+          if (vid._lastDest) {
+            try { vid._gainNode.disconnect(vid._lastDest); } catch {}
+          }
+          vid._gainNode.connect(destNode);
+          vid._lastDest = destNode;
+        }
+      } catch {
+        vid.muted = state.bgVideoMuted;
+      }
+    }
+
+    function syncBgClipPlayback(timeSec, ctxAudio, destNode) {
+      const active = getActiveBgClipAt(timeSec);
+      if (!active) return;
+      const { clip, videoTime } = active;
+      const vid = clip.video;
+      if (state._playingBgClipId !== clip.id) {
+        state.bgClips.forEach(c => {
+          if (c.id !== clip.id && c.video) c.video.pause();
+        });
+        state._playingBgClipId = clip.id;
+        ensureBgClipAudio(vid, ctxAudio, destNode);
+        try { vid.currentTime = videoTime; } catch {}
+        vid.play().catch(() => {});
+      } else {
+        if (vid.paused) vid.play().catch(() => {});
+        if (Math.abs(vid.currentTime - videoTime) > 0.45) {
+          try { vid.currentTime = videoTime; } catch {}
+        }
+      }
+    }
+
     function stopPlayback() {
       state.isPlaying = false;
       state.speakingLineId = null;
+      state._playingBgClipId = null;
       cancelAnimationFrame(rafId);
       scheduledSources.forEach(s => { try { s.stop(); } catch {} });
       scheduledSources = [];
-      if (state.bgVideo) state.bgVideo.pause();
+      state.bgClips.forEach(c => { if (c.video) c.video.pause(); });
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       document.getElementById('btnPlay').textContent = '▶ 再生';
       renderFrame(state.currentTime);
@@ -1030,32 +1113,11 @@
       playStartWall = performance.now();
       const audioBase = ctxAudio.currentTime;
 
-      // Background video sync & audio routing
-      if (state.bgVideo) {
-        try {
-          state.bgVideo.muted = false;
-          if (!state.bgVideo._audioSrc) {
-            state.bgVideo._audioSrc = ctxAudio.createMediaElementSource(state.bgVideo);
-            state.bgVideo._gainNode = ctxAudio.createGain();
-            state.bgVideo._audioSrc.connect(state.bgVideo._gainNode);
-            state.bgVideo._gainNode.connect(ctxAudio.destination);
-          }
-          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : state.bgVideoVolume;
-          if (destNode && state.bgVideo._lastDest !== destNode) {
-            if (state.bgVideo._lastDest) {
-              try { state.bgVideo._gainNode.disconnect(state.bgVideo._lastDest); } catch {}
-            }
-            state.bgVideo._gainNode.connect(destNode);
-            state.bgVideo._lastDest = destNode;
-          }
-        } catch {
-          state.bgVideo.muted = state.bgVideoMuted;
-        }
-        if (Number.isFinite(state.bgVideo.duration) && state.bgVideo.duration > 0) {
-          state.bgVideo.currentTime = startAt % state.bgVideo.duration;
-        }
-        state.bgVideo.play().catch(() => {});
-      }
+      // Background video clips sync & audio routing
+      state.bgClips.forEach(c => {
+        if (c.video) ensureBgClipAudio(c.video, ctxAudio, destNode);
+      });
+      syncBgClipPlayback(startAt, ctxAudio, destNode);
 
       // Schedule line audio
       const voiceGain = ctxAudio.createGain();
@@ -1100,6 +1162,7 @@
         if (!state.isPlaying) return;
         const elapsed = (performance.now() - playStartWall) / 1000;
         const nextTime = playOffset + elapsed;
+        syncBgClipPlayback(nextTime, ctxAudio, destNode);
 
         if (isWebSpeech && 'speechSynthesis' in window) {
           const active = items.find(it => nextTime >= it.start && nextTime <= it.end);
@@ -1658,54 +1721,168 @@
     function updateBgVideoInfo() {
       const el = document.getElementById('bgVideoInfo');
       if (!el) return;
-      if (state.bgVideo && Number.isFinite(state.bgVideo.duration)) {
-        el.textContent = `読込済み動画の長さ: ${formatTime(state.bgVideo.duration)} (${state.bgVideo.duration.toFixed(1)}秒)`;
+      const total = getTotalBgClipsDuration();
+      if (state.bgClips.length > 0 && total > 0) {
+        el.textContent = `クリップ: ${state.bgClips.length}本 / 合計 ${formatTime(total)} (${total.toFixed(1)}秒)`;
       } else {
         el.textContent = '';
       }
     }
 
-    document.getElementById('bgVideoInput').onchange = e => {
-      const f = e.target.files[0];
-      if (!f) return;
-      state.bgVideoBlob = f;
-      if (state.bgVideo) {
-        state.bgVideo.pause();
-        URL.revokeObjectURL(state.bgVideo.src);
+    function renderBgClips() {
+      const listEl = document.getElementById('bgClipList');
+      if (!listEl) return;
+      listEl.innerHTML = '';
+      state.bgClips.forEach((c, idx) => {
+        const card = document.createElement('div');
+        card.style.cssText = 'background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:11px;';
+        const maxDur = Number.isFinite(c.duration) ? c.duration.toFixed(1) : '0.0';
+        const trimStart = Number.isFinite(c.trimStart) ? c.trimStart.toFixed(1) : '0.0';
+        const trimEnd = Number.isFinite(c.trimEnd) ? c.trimEnd.toFixed(1) : maxDur;
+        const len = getBgClipLen(c).toFixed(1);
+        card.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+            <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${c.name}">${idx + 1}. ${c.name} (${len}s)</span>
+            <div style="display:flex;gap:3px;flex-shrink:0;">
+              <button type="button" class="btn btn-sm btn-clip-up" ${idx === 0 ? 'disabled' : ''} style="padding:2px 6px;">↑</button>
+              <button type="button" class="btn btn-sm btn-clip-down" ${idx === state.bgClips.length - 1 ? 'disabled' : ''} style="padding:2px 6px;">↓</button>
+              <button type="button" class="btn btn-sm btn-danger btn-clip-del" style="padding:2px 6px;">✕</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <label class="hint" style="display:flex;align-items:center;gap:4px;">
+              開始(秒)
+              <input type="number" class="inp-trim-start" value="${trimStart}" min="0" max="${maxDur}" step="0.5" style="padding:3px 5px;font-size:11px;" />
+            </label>
+            <label class="hint" style="display:flex;align-items:center;gap:4px;">
+              終了(秒)
+              <input type="number" class="inp-trim-end" value="${trimEnd}" min="0.1" max="${maxDur}" step="0.5" style="padding:3px 5px;font-size:11px;" />
+            </label>
+          </div>
+        `;
+        card.querySelector('.btn-clip-up').onclick = () => {
+          if (idx <= 0) return;
+          const tmp = state.bgClips[idx - 1];
+          state.bgClips[idx - 1] = state.bgClips[idx];
+          state.bgClips[idx] = tmp;
+          renderBgClips();
+          updateBgVideoInfo();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+        };
+        card.querySelector('.btn-clip-down').onclick = () => {
+          if (idx >= state.bgClips.length - 1) return;
+          const tmp = state.bgClips[idx + 1];
+          state.bgClips[idx + 1] = state.bgClips[idx];
+          state.bgClips[idx] = tmp;
+          renderBgClips();
+          updateBgVideoInfo();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+        };
+        card.querySelector('.btn-clip-del').onclick = () => {
+          if (c.video) {
+            c.video.pause();
+            URL.revokeObjectURL(c.video.src);
+          }
+          state.bgClips = state.bgClips.filter(x => x.id !== c.id);
+          renderBgClips();
+          updateBgVideoInfo();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+        };
+        card.querySelector('.inp-trim-start').onchange = e => {
+          let v = parseFloat(e.target.value);
+          if (!Number.isFinite(v)) v = 0;
+          c.trimStart = Math.max(0, Math.min(v, (c.trimEnd || c.duration) - 0.1));
+          renderBgClips();
+          updateBgVideoInfo();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+        };
+        card.querySelector('.inp-trim-end').onchange = e => {
+          let v = parseFloat(e.target.value);
+          if (!Number.isFinite(v)) v = c.duration;
+          c.trimEnd = Math.min(c.duration, Math.max(v, (c.trimStart || 0) + 0.1));
+          renderBgClips();
+          updateBgVideoInfo();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+        };
+        listEl.appendChild(card);
+      });
+    }
+
+    function addBgClipFromFile(blob, savedMeta = null) {
+      return new Promise(resolve => {
+        const vid = document.createElement('video');
+        vid.src = URL.createObjectURL(blob);
+        vid.loop = false;
+        vid.playsInline = true;
+        vid.muted = state.bgVideoMuted;
+        const clip = {
+          id: savedMeta?.id || crypto.randomUUID(),
+          name: savedMeta?.name || blob.name || `動画${state.bgClips.length + 1}`,
+          blob,
+          video: vid,
+          duration: 0,
+          trimStart: savedMeta?.trimStart ?? 0,
+          trimEnd: savedMeta?.trimEnd ?? Infinity
+        };
+        let resolved = false;
+        const syncMeta = () => {
+          if (Number.isFinite(vid.duration) && vid.duration > 0) {
+            clip.duration = vid.duration;
+            if (!Number.isFinite(clip.trimEnd) || clip.trimEnd > vid.duration) {
+              clip.trimEnd = vid.duration;
+            }
+          }
+          renderBgClips();
+          updateBgVideoInfo();
+          renderFrame(state.currentTime);
+        };
+        vid.onloadeddata = () => {
+          syncMeta();
+          if (!resolved) {
+            resolved = true;
+            resolve(clip);
+          }
+        };
+        vid.ondurationchange = syncMeta;
+        vid.onseeked = () => {
+          if (!state.isPlaying) renderFrame(state.currentTime);
+        };
+        vid.onerror = () => {
+          if (!resolved) {
+            resolved = true;
+            resolve(null);
+          }
+        };
+        state.bgClips.push(clip);
+        vid.load();
+      });
+    }
+
+    document.getElementById('bgVideoInput').onchange = async e => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+      for (const f of files) {
+        await addBgClipFromFile(f);
       }
-      const vid = document.createElement('video');
-      vid.src = URL.createObjectURL(f);
-      vid.loop = true;
-      vid.playsInline = true;
-      vid.muted = state.bgVideoMuted;
-      vid.onloadeddata = () => {
-        state.bgVideo = vid;
-        if (Number.isFinite(vid.duration) && vid.duration > 0) {
-          vid.currentTime = state.currentTime % vid.duration;
-        }
-        updateBgVideoInfo();
-        renderFrame(state.currentTime);
-        scheduleSaveMedia();
-      };
-      vid.ondurationchange = () => {
-        updateBgVideoInfo();
-        renderFrame(state.currentTime);
-      };
-      vid.onseeked = () => {
-        if (!state.isPlaying) renderFrame(state.currentTime);
-      };
-      vid.load();
-      showToast('背景動画を読み込みました');
+      e.target.value = '';
+      scheduleSaveMedia();
+      showToast(`${files.length}本の背景動画を追加しました`);
     };
     document.getElementById('bgVideoMute').onchange = e => {
       state.bgVideoMuted = e.target.checked;
-      if (state.bgVideo) {
-        if (state.bgVideo._gainNode) {
-          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : state.bgVideoVolume;
+      state.bgClips.forEach(c => {
+        if (!c.video) return;
+        if (c.video._gainNode) {
+          c.video._gainNode.gain.value = state.bgVideoMuted ? 0 : state.bgVideoVolume;
         } else {
-          state.bgVideo.muted = state.bgVideoMuted;
+          c.video.muted = state.bgVideoMuted;
         }
-      }
+      });
       scheduleSaveProject();
     };
     document.getElementById('matchBgVideoDur').onchange = e => {
@@ -1716,14 +1893,16 @@
     document.getElementById('btnClearBgMedia').onclick = () => {
       state.bgImage = null;
       state.bgImageBlob = null;
-      state.bgVideoBlob = null;
-      if (state.bgVideo) {
-        state.bgVideo.pause();
-        URL.revokeObjectURL(state.bgVideo.src);
-        state.bgVideo = null;
-      }
+      state.bgClips.forEach(c => {
+        if (c.video) {
+          c.video.pause();
+          URL.revokeObjectURL(c.video.src);
+        }
+      });
+      state.bgClips = [];
       document.getElementById('bgImageInput').value = '';
       document.getElementById('bgVideoInput').value = '';
+      renderBgClips();
       updateBgVideoInfo();
       renderFrame(state.currentTime);
       scheduleSaveMedia();
@@ -1754,9 +1933,11 @@
     document.getElementById('bgVideoVolume').oninput = e => {
       state.bgVideoVolume = parseFloat(e.target.value);
       document.getElementById('bgVideoVolLabel').textContent = `${Math.round(state.bgVideoVolume * 100)}%`;
-      if (state.bgVideo && state.bgVideo._gainNode && !state.bgVideoMuted) {
-        state.bgVideo._gainNode.gain.value = state.bgVideoVolume;
-      }
+      state.bgClips.forEach(c => {
+        if (c.video && c.video._gainNode && !state.bgVideoMuted) {
+          c.video._gainNode.gain.value = state.bgVideoVolume;
+        }
+      });
       scheduleSaveProject();
     };
 
@@ -1852,9 +2033,6 @@
     seekBar.oninput = e => {
       state.currentTime = parseFloat(e.target.value);
       if (state.isPlaying) stopPlayback();
-      if (state.bgVideo && state.bgVideo.duration) {
-        state.bgVideo.currentTime = state.currentTime % state.bgVideo.duration;
-      }
       renderFrame(state.currentTime);
     };
 
@@ -2085,7 +2263,13 @@
         });
         const mediaPayload = {
           bgImageBlob: state.bgImageBlob || null,
-          bgVideoBlob: state.bgVideoBlob || null,
+          bgClips: state.bgClips.map(c => ({
+            id: c.id,
+            name: c.name,
+            blob: c.blob,
+            trimStart: c.trimStart,
+            trimEnd: Number.isFinite(c.trimEnd) ? c.trimEnd : null
+          })),
           bgmRaw: state.bgmRaw || null,
           lineAudioMap
         };
@@ -2150,27 +2334,14 @@
             img.onload = () => { state.bgImage = img; renderFrame(state.currentTime); };
             img.src = URL.createObjectURL(savedMedia.bgImageBlob);
           }
-          if (savedMedia.bgVideoBlob) {
-            state.bgVideoBlob = savedMedia.bgVideoBlob;
-            const vid = document.createElement('video');
-            vid.src = URL.createObjectURL(savedMedia.bgVideoBlob);
-            vid.loop = true;
-            vid.playsInline = true;
-            vid.muted = state.bgVideoMuted;
-            vid.onloadeddata = () => {
-              state.bgVideo = vid;
-              if (Number.isFinite(vid.duration) && vid.duration > 0) {
-                vid.currentTime = state.currentTime % vid.duration;
+          if (Array.isArray(savedMedia.bgClips) && savedMedia.bgClips.length > 0) {
+            for (const item of savedMedia.bgClips) {
+              if (item && item.blob) {
+                await addBgClipFromFile(item.blob, item);
               }
-              updateBgVideoInfo();
-              renderFrame(state.currentTime);
-            };
-            vid.ondurationchange = () => {
-              updateBgVideoInfo();
-              renderFrame(state.currentTime);
-            };
-            vid.onseeked = () => { if (!state.isPlaying) renderFrame(state.currentTime); };
-            vid.load();
+            }
+          } else if (savedMedia.bgVideoBlob) {
+            await addBgClipFromFile(savedMedia.bgVideoBlob);
           }
           if (savedMedia.bgmRaw) {
             try {
@@ -2245,12 +2416,13 @@
       state.bgColor = '#1b2838';
       state.bgImage = null;
       state.bgImageBlob = null;
-      if (state.bgVideo) {
-        state.bgVideo.pause();
-        URL.revokeObjectURL(state.bgVideo.src);
-        state.bgVideo = null;
-      }
-      state.bgVideoBlob = null;
+      state.bgClips.forEach(c => {
+        if (c.video) {
+          c.video.pause();
+          URL.revokeObjectURL(c.video.src);
+        }
+      });
+      state.bgClips = [];
       state.bgVideoMuted = true;
       state.matchBgVideoDuration = false;
       state.bgmBuffer = null;
@@ -2269,6 +2441,8 @@
       document.getElementById('bgVideoInput').value = '';
       document.getElementById('bgmInput').value = '';
       applySettingsToUI();
+      renderBgClips();
+      updateBgVideoInfo();
       renderScript();
       renderFrame(0);
       saveProjectToDB();
