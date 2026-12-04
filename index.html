@@ -516,12 +516,19 @@
         </div>
 
         <div class="group">
-          <div class="label">プロジェクト保存 / 読込</div>
-          <div class="grid-2">
+          <div class="label">プロジェクト & キャラ保存 / 読込</div>
+          <div class="grid-2" style="margin-bottom:6px;">
             <button class="btn btn-sm" id="btnSaveJson">💾 台本保存 (.json)</button>
             <button class="btn btn-sm" id="btnLoadJson">📂 台本読込</button>
           </div>
+          <div class="grid-2" style="margin-bottom:6px;">
+            <button class="btn btn-sm" id="btnSaveChars">💾 キャラ保存 (.json)</button>
+            <button class="btn btn-sm" id="btnLoadChars">📂 キャラ読込</button>
+          </div>
+          <button class="btn btn-sm btn-danger" id="btnResetChars" style="width:100%;justify-content:center;">🗑️ キャラを初期状態に戻す</button>
+          <p class="hint" style="margin:6px 0 0;">※キャラ設定と立ち絵はブラウザに自動保存されます。</p>
           <input type="file" id="loadJsonInput" accept=".json" style="display:none;" />
+          <input type="file" id="loadCharsInput" accept=".json" style="display:none;" />
         </div>
       </div>
     </div>
@@ -1327,12 +1334,14 @@
           renderCharacters();
           renderScript();
           renderFrame(state.currentTime);
+          saveCharactersToDB();
         });
         card.querySelectorAll('.btn-pos').forEach(btn => {
           btn.addEventListener('click', () => {
             c.x = parseFloat(btn.dataset.x);
             renderCharacters();
             renderFrame(state.currentTime);
+            saveCharactersToDB();
           });
         });
         card.querySelectorAll('input[data-field]').forEach(inp => {
@@ -1346,19 +1355,28 @@
             renderCharacters();
             renderScript();
             renderFrame(state.currentTime);
+            saveCharactersToDB();
           });
         });
         card.querySelectorAll('input[data-img]').forEach(inp => {
           inp.addEventListener('change', e => {
             const file = e.target.files[0];
             if (!file) return;
-            const img = new Image();
-            img.onload = () => {
-              c[e.target.dataset.img] = img;
-              renderFrame(state.currentTime);
-              showToast(`${c.name} の画像を読み込みました`);
+            const imgKey = e.target.dataset.img;
+            const reader = new FileReader();
+            reader.onload = () => {
+              const dataUrl = reader.result;
+              c[imgKey + 'Data'] = dataUrl;
+              const img = new Image();
+              img.onload = () => {
+                c[imgKey] = img;
+                renderFrame(state.currentTime);
+                saveCharactersToDB();
+                showToast(`${c.name} の画像を読み込み・自動保存しました`);
+              };
+              img.src = dataUrl;
             };
-            img.src = URL.createObjectURL(file);
+            reader.readAsDataURL(file);
           });
         });
         charListEl.appendChild(card);
@@ -1574,6 +1592,7 @@
       renderCharacters();
       renderScript();
       renderFrame(state.currentTime);
+      saveCharactersToDB();
     };
 
     document.getElementById('btnAddLine').onclick = () => {
@@ -1655,10 +1674,121 @@
       showToast('台本を読み込みました');
     };
 
+    // ===== Character Persistence (IndexedDB + File) =====
+    const DEFAULT_CHARACTERS = JSON.parse(JSON.stringify(state.characters));
+
+    function serializeCharacters(chars) {
+      return chars.map(c => ({
+        id: c.id,
+        name: c.name,
+        speakerId: c.speakerId,
+        color: c.color,
+        stroke: c.stroke,
+        bodyColor: c.bodyColor,
+        x: c.x,
+        y: c.y,
+        flipX: !!c.flipX,
+        imgClosedData: c.imgClosedData || null,
+        imgOpenData: c.imgOpenData || null
+      }));
+    }
+
+    async function restoreCharacterImages(chars) {
+      const loadImg = dataUrl => new Promise(resolve => {
+        if (!dataUrl) return resolve(null);
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = dataUrl;
+      });
+      for (const c of chars) {
+        c.imgClosed = await loadImg(c.imgClosedData);
+        c.imgOpen = await loadImg(c.imgOpenData);
+      }
+      return chars;
+    }
+
+    function openStudioDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open('kataribe_studio_db', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('settings')) {
+            db.createObjectStore('settings');
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveCharactersToDB() {
+      try {
+        const db = await openStudioDB();
+        const tx = db.transaction('settings', 'readwrite');
+        tx.objectStore('settings').put(serializeCharacters(state.characters), 'characters_v1');
+      } catch {}
+    }
+
+    async function loadCharactersFromDB() {
+      try {
+        const db = await openStudioDB();
+        const saved = await new Promise(resolve => {
+          const tx = db.transaction('settings', 'readonly');
+          const req = tx.objectStore('settings').get('characters_v1');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+        if (Array.isArray(saved) && saved.length > 0) {
+          state.characters = await restoreCharacterImages(saved);
+          renderCharacters();
+          renderScript();
+          renderFrame(state.currentTime);
+        }
+      } catch {}
+    }
+
+    document.getElementById('btnSaveChars').onclick = () => {
+      const data = { version: 1, characters: serializeCharacters(state.characters) };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'kataribe_characters.json';
+      a.click();
+      showToast('キャラ＆立ち絵ファイルを保存しました');
+    };
+    document.getElementById('btnLoadChars').onclick = () => document.getElementById('loadCharsInput').click();
+    document.getElementById('loadCharsInput').onchange = async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        const list = Array.isArray(data) ? data : data.characters;
+        if (!Array.isArray(list) || list.length === 0) throw new Error('無効なファイル');
+        state.characters = await restoreCharacterImages(list);
+        renderCharacters();
+        renderScript();
+        renderFrame(state.currentTime);
+        saveCharactersToDB();
+        showToast('キャラ＆立ち絵を読み込みました');
+      } catch {
+        showToast('キャラファイルの読み込みに失敗しました');
+      }
+    };
+    document.getElementById('btnResetChars').onclick = () => {
+      state.characters = JSON.parse(JSON.stringify(DEFAULT_CHARACTERS));
+      renderCharacters();
+      renderScript();
+      renderFrame(state.currentTime);
+      saveCharactersToDB();
+      showToast('キャラを初期状態に戻しました');
+    };
+
     // Init
     renderCharacters();
     renderScript();
     renderFrame(0);
+    loadCharactersFromDB();
     loadVoicevoxSpeakers();
   </script>
 </body>
