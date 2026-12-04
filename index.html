@@ -1233,15 +1233,23 @@
         if (!res.ok) return;
         const data = await res.json();
         if (!Array.isArray(data.speakers)) return;
-        const existingNames = new Set(VOICEVOX_VOICES.map(v => v.label));
+        const normalize = s => s
+          .replace(/^VOICEVOX[:：]\s*/i, '')
+          .replace(/[（(].*?[）)]/g, '')
+          .replace(/\s+/g, '')
+          .trim();
+        const existingIds = new Set(VOICEVOX_VOICES.map(v => v.id));
+        const existingNames = new Set(VOICEVOX_VOICES.map(v => normalize(v.label)));
         const seen = new Map();
         data.speakers.forEach((raw, id) => {
-          if (!raw) return;
-          const base = raw.replace(/[（(].*?[）)]/g, '').trim();
-          if (existingNames.has(base)) return;
+          if (!raw || id >= 3000 || existingIds.has(id)) return;
+          if (/ハミング|Nemo/i.test(raw)) return;
+          const clean = raw.replace(/^VOICEVOX[:：]\s*/i, '').replace(/[（(].*?[）)]/g, '').trim();
+          const norm = normalize(raw);
+          if (!clean || existingNames.has(norm)) return;
           const isNormal = /ノーマル|ふつう|人間ver/.test(raw) || !/[（(]/.test(raw);
-          if (!seen.has(base) || (isNormal && !seen.get(base).isNormal)) {
-            seen.set(base, { id, label: base, short: base, isNormal });
+          if (!seen.has(norm) || (isNormal && !seen.get(norm).isNormal)) {
+            seen.set(norm, { id, label: clean, short: clean, isNormal });
           }
         });
         if (seen.size > 0) {
