@@ -261,6 +261,29 @@
       border-radius: 8px;
       padding: 6px 10px;
     }
+    textarea.inp-text {
+      resize: vertical;
+      min-height: 36px;
+      line-height: 1.4;
+      font-size: 13px;
+    }
+    .workspace.focus-layout .script-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .workspace.focus-layout .script-row .row-idx { order: 1; width: 22px; }
+    .workspace.focus-layout .script-row .sel-char { order: 2; width: 120px; }
+    .workspace.focus-layout .script-row .gap-cell { order: 3; width: 72px; }
+    .workspace.focus-layout .script-row .audio-status { order: 4; margin-left: auto; }
+    .workspace.focus-layout .script-row .row-actions { order: 5; }
+    .workspace.focus-layout .script-row .inp-text {
+      order: 6;
+      flex: 1 1 100%;
+      width: 100%;
+      min-height: 48px;
+    }
     .gap-cell {
       display: flex;
       align-items: center;
@@ -1499,10 +1522,15 @@
 
         const gapVal = Number.isFinite(line.gapAfter) ? line.gapAfter : state.gapSec;
 
+        const escapedText = line.text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
         row.innerHTML = `
           <div class="row-idx">${idx + 1}</div>
           <select class="sel-char">${charOpts}</select>
-          <input type="text" class="inp-text" value="${line.text.replace(/"/g, '&quot;')}" placeholder="セリフを入力..." />
+          <textarea class="inp-text" rows="2" placeholder="セリフを入力（Enterで改行）...">${escapedText}</textarea>
           <div class="gap-cell" title="このセリフの後の間（秒）">
             <span>間</span>
             <input type="number" class="inp-gap" value="${gapVal}" min="0" max="10" step="0.05" />
