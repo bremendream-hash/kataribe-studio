@@ -449,10 +449,12 @@
           </select>
 
           <div id="voicevoxSettings">
-            <div class="label">VOICEVOX API エンドポイント</div>
-            <input type="text" id="vvEndpoint" value="https://deprecatedapis.tts.quest/v2/voicevox/audio/" />
+            <div class="label">VOICEVOX API エンドポイント (v3)</div>
+            <input type="text" id="vvEndpoint" value="https://api.tts.quest/v3/voicevox/synthesis" />
+            <div class="label" style="margin-top:6px;">API Key (任意・空欄でも無料生成可)</div>
+            <input type="password" id="vvApiKey" placeholder="空欄のままでも利用できます（低速モード）" />
             <p class="hint" style="margin:6px 0 0;">
-              ※公開APIは混雑時にエラーになる場合があります。その場合は各行の「📁音声」ボタンからWAV/MP3を直接読み込むか、OpenAI TTS等に切り替えられます。
+              ※WEB版VOICEVOX API (v3) を使用します。クレジット表記（例: VOICEVOX:ずんだもん）をご確認の上ご利用ください。
             </p>
           </div>
 
@@ -1098,10 +1100,51 @@
 
         if (provider === 'voicevox_web') {
           const endpoint = document.getElementById('vvEndpoint').value.trim();
-          const url = `${endpoint}?speaker=${char.speakerId}&text=${encodeURIComponent(line.text)}`;
-          const res = await fetch(url);
+          const apiKey = document.getElementById('vvApiKey').value.trim();
+          const sep = endpoint.includes('?') ? '&' : '?';
+          let url = `${endpoint}${sep}speaker=${char.speakerId}&text=${encodeURIComponent(line.text)}`;
+          if (apiKey) url += `&key=${encodeURIComponent(apiKey)}`;
+
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          let res = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            res = await fetch(url);
+            if (res.status === 429) {
+              let waitSec = 3;
+              try {
+                const errJson = await res.json();
+                if (errJson.retryAfter) waitSec = Number(errJson.retryAfter) + 0.5;
+              } catch {}
+              line.status = `待機(${Math.ceil(waitSec)}s)...`;
+              renderScript();
+              await sleep(waitSec * 1000);
+              continue;
+            }
+            break;
+          }
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          arrayBuf = await res.arrayBuffer();
+
+          const ctype = res.headers.get('content-type') || '';
+          if (ctype.includes('application/json')) {
+            const data = await res.json();
+            if (!data.success) throw new Error(data.errorMessage || 'VOICEVOX合成エラー');
+            if (data.audioStatusUrl) {
+              for (let i = 0; i < 40; i++) {
+                const stRes = await fetch(data.audioStatusUrl);
+                const st = await stRes.json();
+                if (st.isAudioError) throw new Error(st.status || '音声合成に失敗しました');
+                if (st.isAudioReady) break;
+                await sleep(700);
+              }
+            }
+            const audioUrl = data.wavDownloadUrl || data.mp3DownloadUrl;
+            if (!audioUrl) throw new Error('音声URLが取得できませんでした');
+            const audioRes = await fetch(audioUrl);
+            if (!audioRes.ok) throw new Error(`音声取得失敗 HTTP ${audioRes.status}`);
+            arrayBuf = await audioRes.arrayBuffer();
+          } else {
+            arrayBuf = await res.arrayBuffer();
+          }
         } else if (provider === 'openai') {
           const key = document.getElementById('openaiKey').value.trim();
           if (!key) throw new Error('OpenAI API Keyを入力してください');
