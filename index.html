@@ -522,7 +522,7 @@
           <div class="label">プロジェクト & キャラ保存 / 読込</div>
           <div class="grid-2" style="margin-bottom:6px;">
             <button class="btn btn-sm" id="btnSaveJson">💾 台本保存 (.json)</button>
-            <button class="btn btn-sm" id="btnLoadJson">📂 台本読込</button>
+            <button class="btn btn-sm" id="btnLoadJson">📂 台本読込 (.json/.txt)</button>
           </div>
           <div class="grid-2" style="margin-bottom:6px;">
             <button class="btn btn-sm" id="btnSaveChars">💾 キャラ保存 (.json)</button>
@@ -532,8 +532,8 @@
             <button class="btn btn-sm btn-danger" id="btnResetWork">🗑️ 作業リセット</button>
             <button class="btn btn-sm btn-danger" id="btnResetChars">🗑️ キャラ初期化</button>
           </div>
-          <p class="hint" style="margin:6px 0 0;">※台本・背景・BGM・キャラ設定はすべてブラウザに自動保存されます。</p>
-          <input type="file" id="loadJsonInput" accept=".json" style="display:none;" />
+          <p class="hint" style="margin:6px 0 0;">※台本・背景・BGM・キャラ設定・位置・サイズはすべてブラウザに自動保存されます。</p>
+          <input type="file" id="loadJsonInput" accept=".json,.txt" style="display:none;" />
           <input type="file" id="loadCharsInput" accept=".json" style="display:none;" />
         </div>
       </div>
@@ -1289,7 +1289,7 @@
               <button type="button" class="btn btn-sm btn-pos" data-x="0.78" style="justify-content:center;${posStyle(0.78)}">➡️ 右</button>
             </div>
           </div>
-          <div style="margin-bottom:6px;">
+          <div style="margin-bottom:8px;">
             <div style="display:flex;justify-content:space-between;">
               <span class="hint">X位置 (左右): ${c.x.toFixed(2)}</span>
               <span class="hint">Y位置 (上下): ${c.y.toFixed(2)}</span>
@@ -1298,13 +1298,6 @@
               <input type="range" value="${c.x}" data-field="x" min="0.0" max="1.0" step="0.02" />
               <input type="range" value="${c.y}" data-field="y" min="0.1" max="1.0" step="0.02" />
             </div>
-          </div>
-          <div style="margin-bottom:8px;">
-            <div style="display:flex;justify-content:space-between;">
-              <span class="hint">サイズ倍率</span>
-              <span class="hint">${(c.scale ?? 1.0).toFixed(1)}x</span>
-            </div>
-            <input type="range" value="${c.scale ?? 1.0}" data-field="scale" min="0.3" max="2.5" step="0.1" />
           </div>
           <div class="grid-2">
             <label class="btn btn-sm" style="justify-content:center;">
@@ -1716,34 +1709,79 @@
     document.getElementById('loadJsonInput').onchange = async e => {
       const f = e.target.files[0];
       if (!f) return;
-      const data = JSON.parse(await f.text());
-      state.aspect = data.aspect || state.aspect;
-      state.bgColor = data.bgColor || state.bgColor;
-      state.subSize = data.subSize || state.subSize;
-      state.subPos = data.subPos || state.subPos;
-      state.gapSec = data.gapSec ?? state.gapSec;
-      if (data.characters) {
-        const prevMap = new Map(state.characters.map(c => [c.id, c]));
-        data.characters.forEach(c => {
-          const prev = prevMap.get(c.id);
-          if (prev && !c.imgClosedData && !c.imgOpenData) {
-            c.imgClosedData = prev.imgClosedData || null;
-            c.imgOpenData = prev.imgOpenData || null;
+      try {
+        const text = await f.text();
+        const trimmed = text.trim();
+        if (f.name.toLowerCase().endsWith('.txt') || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
+          const newLines = [];
+          let lastCharId = state.characters[0]?.id || '';
+          for (const rawLine of text.split(/\r?\n/)) {
+            const lineStr = rawLine.trim();
+            if (!lineStr || lineStr.startsWith('#') || lineStr.startsWith('//')) continue;
+            const m = lineStr.match(/^([^:：]{1,20})\s*[:：]\s*(.+)$/);
+            let charId = lastCharId;
+            let dialogue = lineStr;
+            if (m) {
+              const speakerName = m[1].trim();
+              const found = state.characters.find(c => c.name === speakerName || c.name.includes(speakerName) || speakerName.includes(c.name));
+              if (found) {
+                charId = found.id;
+                lastCharId = charId;
+              }
+              dialogue = m[2].trim();
+            }
+            newLines.push({
+              id: crypto.randomUUID(),
+              charId,
+              text: dialogue,
+              duration: Math.max(2.0, dialogue.length * 0.22 + 0.6),
+              audioBuffer: null,
+              audioRaw: null,
+              envelope: [],
+              status: '未生成'
+            });
           }
-        });
-        state.characters = await restoreCharacterImages(data.characters);
+          if (newLines.length === 0) throw new Error('台本が空です');
+          state.lines = newLines;
+          renderScript();
+          renderFrame(0);
+          scheduleSaveProject();
+          scheduleSaveMedia();
+          showToast(`テキスト台本（${newLines.length}行）を読み込みました`);
+          return;
+        }
+
+        const data = JSON.parse(text);
+        state.aspect = data.aspect || state.aspect;
+        state.bgColor = data.bgColor || state.bgColor;
+        state.subSize = data.subSize || state.subSize;
+        state.subPos = data.subPos || state.subPos;
+        state.gapSec = data.gapSec ?? state.gapSec;
+        if (data.characters) {
+          const prevMap = new Map(state.characters.map(c => [c.id, c]));
+          data.characters.forEach(c => {
+            const prev = prevMap.get(c.id);
+            if (prev && !c.imgClosedData && !c.imgOpenData) {
+              c.imgClosedData = prev.imgClosedData || null;
+              c.imgOpenData = prev.imgOpenData || null;
+            }
+          });
+          state.characters = await restoreCharacterImages(data.characters);
+        }
+        if (data.lines) {
+          state.lines = data.lines.map(l => ({ ...l, audioBuffer: null, audioRaw: null, envelope: [], status: '未生成' }));
+        }
+        applySettingsToUI();
+        renderCharacters();
+        renderScript();
+        renderFrame(0);
+        saveCharactersToDB();
+        scheduleSaveProject();
+        scheduleSaveMedia();
+        showToast('台本を読み込みました（立ち絵は維持されました）');
+      } catch {
+        showToast('台本ファイルの読み込みに失敗しました');
       }
-      if (data.lines) {
-        state.lines = data.lines.map(l => ({ ...l, audioBuffer: null, audioRaw: null, envelope: [], status: '未生成' }));
-      }
-      applySettingsToUI();
-      renderCharacters();
-      renderScript();
-      renderFrame(0);
-      saveCharactersToDB();
-      scheduleSaveProject();
-      scheduleSaveMedia();
-      showToast('台本を読み込みました（立ち絵は維持されました）');
     };
 
     // ===== Persistence (IndexedDB + File) =====
