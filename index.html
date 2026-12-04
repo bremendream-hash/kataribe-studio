@@ -1187,7 +1187,7 @@
       renderFrame(state.currentTime);
     }
 
-    let VOICEVOX_VOICES = [
+    const VOICEVOX_VOICES = [
       { id: 3, label: 'ずんだもん', short: 'ずんだもん' },
       { id: 2, label: '四国めたん', short: '四国めたん' },
       { id: 8, label: '春日部つむぎ', short: '春日部つむぎ' },
@@ -1227,44 +1227,8 @@
       { id: 107, label: '東北ずん子', short: '東北ずん子' },
       { id: 108, label: '東北きりたん', short: '東北きりたん' },
       { id: 109, label: '東北イタコ', short: '東北イタコ' },
-      { id: 113, label: 'あんこもん', short: 'あんこもん' },
-      { id: 118, label: '夜語トバリ', short: '夜語トバリ' },
-      { id: 122, label: '暁記ミタマ', short: '暁記ミタマ' },
-      { id: 126, label: '里石ユカ', short: '里石ユカ' },
-      { id: 127, label: 'ブイブイ・コバコ', short: 'ブイブイ・コバコ' }
+      { id: 113, label: 'あんこもん', short: 'あんこもん' }
     ];
-
-    async function loadVoicevoxSpeakers() {
-      try {
-        const res = await fetch('https://api.tts.quest/v3/voicevox/speakers_array');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!Array.isArray(data.speakers)) return;
-        const normalize = s => s
-          .replace(/^VOICEVOX[:：]\s*/i, '')
-          .replace(/[（(].*?[）)]/g, '')
-          .replace(/\s+/g, '')
-          .trim();
-        const existingIds = new Set(VOICEVOX_VOICES.map(v => v.id));
-        const existingNames = new Set(VOICEVOX_VOICES.map(v => normalize(v.label)));
-        const seen = new Map();
-        data.speakers.forEach((raw, id) => {
-          if (!raw || id >= 3000 || existingIds.has(id)) return;
-          if (/ハミング|Nemo/i.test(raw)) return;
-          const clean = raw.replace(/^VOICEVOX[:：]\s*/i, '').replace(/[（(].*?[）)]/g, '').trim();
-          const norm = normalize(raw);
-          if (!clean || existingNames.has(norm)) return;
-          const isNormal = /ノーマル|ふつう|人間ver/.test(raw) || !/[（(]/.test(raw);
-          if (!seen.has(norm) || (isNormal && !seen.get(norm).isNormal)) {
-            seen.set(norm, { id, label: clean, short: clean, isNormal });
-          }
-        });
-        if (seen.size > 0) {
-          seen.forEach(({ id, label, short }) => VOICEVOX_VOICES.push({ id, label, short }));
-          renderCharacters();
-        }
-      } catch {}
-    }
 
     // ===== UI Rendering =====
     function renderCharacters() {
@@ -1789,7 +1753,6 @@
     renderScript();
     renderFrame(0);
     loadCharactersFromDB();
-    loadVoicevoxSpeakers();
   </script>
 </body>
 </html>
