@@ -107,6 +107,32 @@
       grid-template-rows: 1fr 220px;
       min-height: 0;
     }
+    .workspace.hide-left {
+      grid-template-columns: 1fr 340px;
+    }
+    .workspace.hide-left #leftPane { display: none; }
+    .workspace.hide-left .timeline-pane { grid-column: 1 / 3; }
+
+    .workspace.hide-right {
+      grid-template-columns: 320px 1fr;
+    }
+    .workspace.hide-right #rightPane { display: none; }
+    .workspace.hide-right .timeline-pane { grid-column: 1 / 3; }
+
+    .workspace.focus-layout {
+      grid-template-columns: minmax(340px, 46%) 1fr;
+      grid-template-rows: 1fr;
+    }
+    .workspace.focus-layout #leftPane,
+    .workspace.focus-layout #rightPane { display: none; }
+    .workspace.focus-layout .preview-pane { grid-column: 1; grid-row: 1; border-bottom: none; }
+    .workspace.focus-layout .timeline-pane { grid-column: 2; grid-row: 1; border-top: none; }
+
+    .btn-pocket.active {
+      border-color: var(--accent-2);
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent-2);
+    }
     .pane {
       background: var(--panel);
       border-right: 1px solid var(--border);
@@ -227,13 +253,25 @@
     }
     .script-row {
       display: grid;
-      grid-template-columns: 32px 130px 1fr 100px 215px;
-      gap: 8px;
+      grid-template-columns: 28px 115px 1fr 68px 94px 206px;
+      gap: 6px;
       align-items: center;
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 6px 10px;
+    }
+    .gap-cell {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .gap-cell input {
+      padding: 4px 5px;
+      font-size: 12px;
+      text-align: center;
     }
     .script-row.active {
       border-color: var(--accent-2);
@@ -360,6 +398,9 @@
       <span class="badge">ブラウザ完結動画スタジオ</span>
     </div>
     <div class="header-actions">
+      <button class="btn btn-sm btn-pocket active" id="btnToggleLeft" title="キャラクター & 素材を開閉">🎭 キャラ・素材</button>
+      <button class="btn btn-sm btn-pocket active" id="btnToggleRight" title="音声エンジン & テロップ設定を開閉">⚙️ 設定</button>
+      <button class="btn btn-sm" id="btnFocusLayout" title="両方閉じて左に動画・右に台本を並べる">📐 編集集中</button>
       <select id="aspectSelect" style="width:auto;" title="動画サイズ">
         <option value="9:16" selected>📱 縦型 9:16 (1080×1920)</option>
         <option value="16:9">🖥️ 横型 16:9 (1920×1080)</option>
@@ -374,12 +415,15 @@
     </div>
   </header>
 
-  <div class="workspace">
+  <div class="workspace" id="workspace">
     <!-- Left Pane: Characters & Assets -->
-    <div class="pane">
+    <div class="pane" id="leftPane">
       <div class="pane-header">
         <span>🎭 キャラクター & 素材</span>
-        <button class="btn btn-sm" id="btnAddChar">＋ キャラ</button>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm" id="btnAddChar">＋ キャラ</button>
+          <button class="btn btn-sm" id="btnCloseLeft" title="しまう">◀</button>
+        </div>
       </div>
       <div class="pane-body">
         <div class="group">
@@ -449,9 +493,10 @@
     </div>
 
     <!-- Right Pane: Voice API & Subtitle Settings -->
-    <div class="pane" style="border-right:none;">
+    <div class="pane" id="rightPane" style="border-right:none;">
       <div class="pane-header">
         <span>⚙️ 音声エンジン & テロップ設定</span>
+        <button class="btn btn-sm" id="btnCloseRight" title="しまう">▶</button>
       </div>
       <div class="pane-body">
         <div class="group">
@@ -685,8 +730,9 @@
         const start = t;
         const dur = Math.max(0.5, line.audioBuffer ? line.audioBuffer.duration : line.duration);
         const end = start + dur;
-        items.push({ line, start, end, dur });
-        t = end + state.gapSec;
+        const gap = Number.isFinite(line.gapAfter) ? Math.max(0, line.gapAfter) : state.gapSec;
+        items.push({ line, start, end, dur, gap });
+        t = end + gap;
       }
       let total = items.length ? items[items.length - 1].end : 0;
       if (state.matchBgVideoDuration && state.bgVideo && Number.isFinite(state.bgVideo.duration)) {
@@ -1451,10 +1497,16 @@
 
         const statusCls = line.status === '完了' ? 'ready' : (line.status === '生成中...' ? 'loading' : '');
 
+        const gapVal = Number.isFinite(line.gapAfter) ? line.gapAfter : state.gapSec;
+
         row.innerHTML = `
           <div class="row-idx">${idx + 1}</div>
           <select class="sel-char">${charOpts}</select>
           <input type="text" class="inp-text" value="${line.text.replace(/"/g, '&quot;')}" placeholder="セリフを入力..." />
+          <div class="gap-cell" title="このセリフの後の間（秒）">
+            <span>間</span>
+            <input type="number" class="inp-gap" value="${gapVal}" min="0" max="10" step="0.05" />
+          </div>
           <div class="audio-status ${statusCls}">${line.status} (${it.dur.toFixed(1)}s)</div>
           <div class="row-actions">
             <button class="btn btn-sm btn-up" title="1つ上へ" ${idx === 0 ? 'disabled' : ''}>↑</button>
@@ -1465,6 +1517,12 @@
           </div>
         `;
 
+        row.querySelector('.inp-gap').oninput = e => {
+          const v = parseFloat(e.target.value);
+          line.gapAfter = Number.isFinite(v) ? Math.max(0, v) : 0;
+          renderFrame(state.currentTime);
+          scheduleSaveProject();
+        };
         row.querySelector('.btn-up').onclick = () => {
           if (idx <= 0) return;
           const tmp = state.lines[idx - 1];
@@ -1773,7 +1831,7 @@
         subPos: state.subPos,
         gapSec: state.gapSec,
         characters: state.characters.map(c => ({ ...c, imgClosed: null, imgOpen: null, imgClosedData: null, imgOpenData: null })),
-        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration }))
+        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration, gapAfter: l.gapAfter }))
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
@@ -1966,6 +2024,7 @@
             charId: l.charId,
             text: l.text,
             duration: l.duration,
+            gapAfter: l.gapAfter,
             status: l.status
           }))
         };
@@ -2243,6 +2302,44 @@
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
+
+    // ===== Pocket Panels & Focus 2-Column Layout =====
+    let showLeftPane = true;
+    let showRightPane = true;
+    const workspaceEl = document.getElementById('workspace');
+    const btnToggleLeft = document.getElementById('btnToggleLeft');
+    const btnToggleRight = document.getElementById('btnToggleRight');
+    const btnFocusLayout = document.getElementById('btnFocusLayout');
+
+    function updateWorkspaceLayout() {
+      workspaceEl.classList.remove('hide-left', 'hide-right', 'focus-layout');
+      if (!showLeftPane && !showRightPane) {
+        workspaceEl.classList.add('focus-layout');
+      } else if (!showLeftPane) {
+        workspaceEl.classList.add('hide-left');
+      } else if (!showRightPane) {
+        workspaceEl.classList.add('hide-right');
+      }
+      btnToggleLeft.classList.toggle('active', showLeftPane);
+      btnToggleRight.classList.toggle('active', showRightPane);
+      btnFocusLayout.classList.toggle('active', !showLeftPane && !showRightPane);
+      btnFocusLayout.textContent = (!showLeftPane && !showRightPane) ? '📐 通常表示に戻す' : '📐 編集集中';
+    }
+
+    btnToggleLeft.onclick = () => { showLeftPane = !showLeftPane; updateWorkspaceLayout(); };
+    btnToggleRight.onclick = () => { showRightPane = !showRightPane; updateWorkspaceLayout(); };
+    document.getElementById('btnCloseLeft').onclick = () => { showLeftPane = false; updateWorkspaceLayout(); };
+    document.getElementById('btnCloseRight').onclick = () => { showRightPane = false; updateWorkspaceLayout(); };
+    btnFocusLayout.onclick = () => {
+      if (!showLeftPane && !showRightPane) {
+        showLeftPane = true;
+        showRightPane = true;
+      } else {
+        showLeftPane = false;
+        showRightPane = false;
+      }
+      updateWorkspaceLayout();
+    };
 
     // Init
     renderCharacters();
