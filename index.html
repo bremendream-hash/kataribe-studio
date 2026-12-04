@@ -411,12 +411,22 @@
         </div>
 
         <div class="group">
-          <div class="label">BGM設定 (MP3 / WAV)</div>
-          <input type="file" id="bgmInput" accept="audio/*" style="font-size:11px;padding:4px;margin-bottom:6px;" />
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span class="hint">音量</span>
+          <div class="label">🔊 BGM & 音量バランス</div>
+          <input type="file" id="bgmInput" accept="audio/*" style="font-size:11px;padding:4px;margin-bottom:8px;" />
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+            <span class="hint" style="min-width:68px;">セリフ音声</span>
+            <input type="range" id="voiceVolume" min="0" max="2" step="0.05" value="1.0" style="flex:1;" />
+            <span class="hint" id="voiceVolLabel" style="min-width:36px;text-align:right;">100%</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+            <span class="hint" style="min-width:68px;">追加BGM</span>
             <input type="range" id="bgmVolume" min="0" max="1" step="0.05" value="0.2" style="flex:1;" />
-            <span class="hint" id="bgmVolLabel">20%</span>
+            <span class="hint" id="bgmVolLabel" style="min-width:36px;text-align:right;">20%</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="hint" style="min-width:68px;">背景動画音</span>
+            <input type="range" id="bgVideoVolume" min="0" max="1" step="0.05" value="0.5" style="flex:1;" />
+            <span class="hint" id="bgVideoVolLabel" style="min-width:36px;text-align:right;">50%</span>
           </div>
         </div>
 
@@ -568,7 +578,9 @@
       matchBgVideoDuration: false,
       bgmBuffer: null,
       bgmRaw: null,
+      voiceVolume: 1.0,
       bgmVolume: 0.2,
+      bgVideoVolume: 0.5,
       subSize: 54,
       subPos: 'bottom',
       gapSec: 0.25,
@@ -950,7 +962,7 @@
             state.bgVideo._audioSrc.connect(state.bgVideo._gainNode);
             state.bgVideo._gainNode.connect(ctxAudio.destination);
           }
-          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : 1;
+          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : state.bgVideoVolume;
           if (destNode && state.bgVideo._lastDest !== destNode) {
             if (state.bgVideo._lastDest) {
               try { state.bgVideo._gainNode.disconnect(state.bgVideo._lastDest); } catch {}
@@ -968,13 +980,18 @@
       }
 
       // Schedule line audio
+      const voiceGain = ctxAudio.createGain();
+      voiceGain.gain.value = state.voiceVolume;
+      voiceGain.connect(ctxAudio.destination);
+      if (destNode) voiceGain.connect(destNode);
+      state._voiceGainNode = voiceGain;
+
       for (const it of items) {
         if (it.end <= startAt) continue;
         if (it.line.audioBuffer) {
           const src = ctxAudio.createBufferSource();
           src.buffer = it.line.audioBuffer;
-          src.connect(ctxAudio.destination);
-          if (destNode) src.connect(destNode);
+          src.connect(voiceGain);
 
           const delay = Math.max(0, it.start - startAt);
           const offsetInBuf = Math.max(0, startAt - it.start);
@@ -993,6 +1010,7 @@
         bgmSrc.connect(gain);
         gain.connect(ctxAudio.destination);
         if (destNode) gain.connect(destNode);
+        state._bgmGainNode = gain;
         bgmSrc.start(audioBase, startAt % state.bgmBuffer.duration);
         scheduledSources.push(bgmSrc);
       }
@@ -1588,7 +1606,7 @@
       state.bgVideoMuted = e.target.checked;
       if (state.bgVideo) {
         if (state.bgVideo._gainNode) {
-          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : 1;
+          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : state.bgVideoVolume;
         } else {
           state.bgVideo.muted = state.bgVideoMuted;
         }
@@ -1626,9 +1644,24 @@
       scheduleSaveMedia();
       showToast('BGMを読み込みました');
     };
+    document.getElementById('voiceVolume').oninput = e => {
+      state.voiceVolume = parseFloat(e.target.value);
+      document.getElementById('voiceVolLabel').textContent = `${Math.round(state.voiceVolume * 100)}%`;
+      if (state._voiceGainNode) state._voiceGainNode.gain.value = state.voiceVolume;
+      scheduleSaveProject();
+    };
     document.getElementById('bgmVolume').oninput = e => {
       state.bgmVolume = parseFloat(e.target.value);
       document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
+      if (state._bgmGainNode) state._bgmGainNode.gain.value = state.bgmVolume;
+      scheduleSaveProject();
+    };
+    document.getElementById('bgVideoVolume').oninput = e => {
+      state.bgVideoVolume = parseFloat(e.target.value);
+      document.getElementById('bgVideoVolLabel').textContent = `${Math.round(state.bgVideoVolume * 100)}%`;
+      if (state.bgVideo && state.bgVideo._gainNode && !state.bgVideoMuted) {
+        state.bgVideo._gainNode.gain.value = state.bgVideoVolume;
+      }
       scheduleSaveProject();
     };
 
@@ -1882,8 +1915,12 @@
       canvas.width = state.aspect === '9:16' ? 1080 : 1920;
       canvas.height = state.aspect === '9:16' ? 1920 : 1080;
       document.getElementById('bgColor').value = state.bgColor;
+      document.getElementById('voiceVolume').value = state.voiceVolume;
+      document.getElementById('voiceVolLabel').textContent = `${Math.round(state.voiceVolume * 100)}%`;
       document.getElementById('bgmVolume').value = state.bgmVolume;
       document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
+      document.getElementById('bgVideoVolume').value = state.bgVideoVolume;
+      document.getElementById('bgVideoVolLabel').textContent = `${Math.round(state.bgVideoVolume * 100)}%`;
       document.getElementById('bgVideoMute').checked = state.bgVideoMuted;
       document.getElementById('matchBgVideoDur').checked = state.matchBgVideoDuration;
       document.getElementById('subSize').value = state.subSize;
@@ -1915,7 +1952,9 @@
           bgColor: state.bgColor,
           bgVideoMuted: state.bgVideoMuted,
           matchBgVideoDuration: state.matchBgVideoDuration,
+          voiceVolume: state.voiceVolume,
           bgmVolume: state.bgmVolume,
+          bgVideoVolume: state.bgVideoVolume,
           subSize: state.subSize,
           subPos: state.subPos,
           gapSec: state.gapSec,
@@ -1984,7 +2023,9 @@
           state.bgColor = savedProj.bgColor || '#1b2838';
           state.bgVideoMuted = savedProj.bgVideoMuted ?? true;
           state.matchBgVideoDuration = savedProj.matchBgVideoDuration ?? false;
+          state.voiceVolume = savedProj.voiceVolume ?? 1.0;
           state.bgmVolume = savedProj.bgmVolume ?? 0.2;
+          state.bgVideoVolume = savedProj.bgVideoVolume ?? 0.5;
           state.subSize = savedProj.subSize || 54;
           state.subPos = savedProj.subPos || 'bottom';
           state.gapSec = savedProj.gapSec ?? 0.25;
@@ -2118,7 +2159,9 @@
       state.matchBgVideoDuration = false;
       state.bgmBuffer = null;
       state.bgmRaw = null;
+      state.voiceVolume = 1.0;
       state.bgmVolume = 0.2;
+      state.bgVideoVolume = 0.5;
       state.subSize = 54;
       state.subPos = 'bottom';
       state.gapSec = 0.25;
