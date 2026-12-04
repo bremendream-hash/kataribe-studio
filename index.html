@@ -845,13 +845,14 @@
         ctx.translate(cx, cy);
         if (c.flipX) ctx.scale(-1, 1);
 
+        const indScale = c.scale ?? 1.0;
         if (img) {
-          const baseScale = (Math.min(W, H) * 0.55) / Math.max(img.width, img.height) * state.charScale;
+          const baseScale = (Math.min(W, H) * 0.55) / Math.max(img.width, img.height) * state.charScale * indScale;
           const dw = img.width * baseScale;
           const dh = img.height * baseScale;
           ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
         } else {
-          const scale = (state.aspect === '9:16' ? 1.3 : 1.0) * state.charScale;
+          const scale = (state.aspect === '9:16' ? 1.3 : 1.0) * state.charScale * indScale;
           drawDefaultChar(ctx, c, 0, 0, scale, mouth);
         }
         ctx.restore();
@@ -1288,15 +1289,22 @@
               <button type="button" class="btn btn-sm btn-pos" data-x="0.78" style="justify-content:center;${posStyle(0.78)}">➡️ 右</button>
             </div>
           </div>
-          <div class="grid-2" style="margin-bottom:6px;">
-            <div>
-              <span class="hint">X位置微調整(0-1)</span>
-              <input type="number" value="${c.x}" data-field="x" min="0.0" max="1.0" step="0.05" />
+          <div style="margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span class="hint">X位置 (左右): ${c.x.toFixed(2)}</span>
+              <span class="hint">Y位置 (上下): ${c.y.toFixed(2)}</span>
             </div>
-            <div>
-              <span class="hint">Y位置(0上-1下)</span>
-              <input type="number" value="${c.y}" data-field="y" min="0.1" max="1.0" step="0.05" />
+            <div class="grid-2" style="gap:6px;">
+              <input type="range" value="${c.x}" data-field="x" min="0.0" max="1.0" step="0.02" />
+              <input type="range" value="${c.y}" data-field="y" min="0.1" max="1.0" step="0.02" />
             </div>
+          </div>
+          <div style="margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;">
+              <span class="hint">サイズ倍率</span>
+              <span class="hint">${(c.scale ?? 1.0).toFixed(1)}x</span>
+            </div>
+            <input type="range" value="${c.scale ?? 1.0}" data-field="scale" min="0.3" max="2.5" step="0.1" />
           </div>
           <div class="grid-2">
             <label class="btn btn-sm" style="justify-content:center;">
@@ -1330,18 +1338,29 @@
           });
         });
         card.querySelectorAll('input[data-field]').forEach(inp => {
-          inp.addEventListener('change', e => {
-            const f = e.target.dataset.field;
-            if (f === 'flipX') {
-              c.flipX = e.target.checked;
-            } else {
-              c[f] = (f === 'speakerId' || f === 'x' || f === 'y') ? parseFloat(e.target.value) : e.target.value;
-            }
-            renderCharacters();
-            renderScript();
-            renderFrame(state.currentTime);
-            saveCharactersToDB();
-          });
+          const f = inp.dataset.field;
+          if (inp.type === 'range') {
+            inp.addEventListener('input', e => {
+              c[f] = parseFloat(e.target.value);
+              renderFrame(state.currentTime);
+            });
+            inp.addEventListener('change', () => {
+              renderCharacters();
+              saveCharactersToDB();
+            });
+          } else {
+            inp.addEventListener('change', e => {
+              if (f === 'flipX') {
+                c.flipX = e.target.checked;
+              } else {
+                c[f] = (f === 'speakerId' || f === 'x' || f === 'y' || f === 'scale') ? parseFloat(e.target.value) : e.target.value;
+              }
+              renderCharacters();
+              renderScript();
+              renderFrame(state.currentTime);
+              saveCharactersToDB();
+            });
+          }
         });
         card.querySelectorAll('input[data-img]').forEach(inp => {
           inp.addEventListener('change', e => {
@@ -1698,12 +1717,22 @@
       const f = e.target.files[0];
       if (!f) return;
       const data = JSON.parse(await f.text());
-      state.aspect = data.aspect || '9:16';
-      state.bgColor = data.bgColor || '#1b2838';
-      state.subSize = data.subSize || 54;
-      state.subPos = data.subPos || 'bottom';
-      state.gapSec = data.gapSec ?? 0.25;
-      if (data.characters) state.characters = await restoreCharacterImages(data.characters);
+      state.aspect = data.aspect || state.aspect;
+      state.bgColor = data.bgColor || state.bgColor;
+      state.subSize = data.subSize || state.subSize;
+      state.subPos = data.subPos || state.subPos;
+      state.gapSec = data.gapSec ?? state.gapSec;
+      if (data.characters) {
+        const prevMap = new Map(state.characters.map(c => [c.id, c]));
+        data.characters.forEach(c => {
+          const prev = prevMap.get(c.id);
+          if (prev && !c.imgClosedData && !c.imgOpenData) {
+            c.imgClosedData = prev.imgClosedData || null;
+            c.imgOpenData = prev.imgOpenData || null;
+          }
+        });
+        state.characters = await restoreCharacterImages(data.characters);
+      }
       if (data.lines) {
         state.lines = data.lines.map(l => ({ ...l, audioBuffer: null, audioRaw: null, envelope: [], status: '未生成' }));
       }
@@ -1711,9 +1740,10 @@
       renderCharacters();
       renderScript();
       renderFrame(0);
+      saveCharactersToDB();
       scheduleSaveProject();
       scheduleSaveMedia();
-      showToast('台本を読み込みました');
+      showToast('台本を読み込みました（立ち絵は維持されました）');
     };
 
     // ===== Persistence (IndexedDB + File) =====
@@ -1730,6 +1760,7 @@
         bodyColor: c.bodyColor,
         x: c.x,
         y: c.y,
+        scale: c.scale ?? 1.0,
         flipX: !!c.flipX,
         imgClosedData: c.imgClosedData || null,
         imgOpenData: c.imgOpenData || null
@@ -2017,6 +2048,70 @@
       saveMediaToDB();
       showToast('作業状態を初期状態にリセットしました');
     };
+
+    // ===== Canvas Drag to Reposition Character =====
+    let draggingChar = null;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+    canvas.style.cursor = 'grab';
+
+    const getCanvasNormPos = e => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        nx: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        ny: Math.max(0.1, Math.min(1, (e.clientY - rect.top) / rect.height))
+      };
+    };
+
+    canvas.addEventListener('pointerdown', e => {
+      const { nx, ny } = getCanvasNormPos(e);
+      const { items } = computeTimeline();
+      const activeItem = items.find(it => state.currentTime >= it.start && state.currentTime <= it.end);
+      const activeChar = activeItem
+        ? state.characters.find(c => c.id === activeItem.line.charId) || state.characters[0]
+        : state.characters[0];
+      const showAll = state.charDisplayMode === 'all' || (state.charDisplayMode === 'auto' && state.aspect === '16:9');
+      const candidates = showAll ? state.characters : (activeChar ? [activeChar] : []);
+
+      let best = null;
+      let bestDist = 0.28;
+      for (const c of candidates) {
+        const cx = (!showAll && state.charDisplayMode === 'auto' && state.aspect === '9:16') ? 0.5 : c.x;
+        const d = Math.hypot(nx - cx, ny - c.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = c;
+          dragOffsetX = cx - nx;
+          dragOffsetY = c.y - ny;
+        }
+      }
+      if (best) {
+        draggingChar = best;
+        canvas.style.cursor = 'grabbing';
+        canvas.setPointerCapture(e.pointerId);
+      }
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if (!draggingChar) return;
+      const { nx, ny } = getCanvasNormPos(e);
+      const isVerticalAuto = state.charDisplayMode === 'auto' && state.aspect === '9:16';
+      if (!isVerticalAuto) {
+        draggingChar.x = Math.max(0, Math.min(1, Number((nx + dragOffsetX).toFixed(2))));
+      }
+      draggingChar.y = Math.max(0.1, Math.min(1, Number((ny + dragOffsetY).toFixed(2))));
+      renderFrame(state.currentTime);
+    });
+
+    const endDrag = () => {
+      if (!draggingChar) return;
+      draggingChar = null;
+      canvas.style.cursor = 'grab';
+      renderCharacters();
+      saveCharactersToDB();
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
 
     // Init
     renderCharacters();
