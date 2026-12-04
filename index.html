@@ -1180,7 +1180,7 @@
       renderFrame(state.currentTime);
     }
 
-    const VOICEVOX_VOICES = [
+    let VOICEVOX_VOICES = [
       { id: 3, label: 'ずんだもん', short: 'ずんだもん' },
       { id: 2, label: '四国めたん', short: '四国めたん' },
       { id: 8, label: '春日部つむぎ', short: '春日部つむぎ' },
@@ -1209,16 +1209,40 @@
       { id: 61, label: '中国うさぎ', short: '中国うさぎ' }
     ];
 
+    async function loadVoicevoxSpeakers() {
+      try {
+        const res = await fetch('https://api.tts.quest/v3/voicevox/speakers_array');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!Array.isArray(data.speakers)) return;
+        const seen = new Map();
+        data.speakers.forEach((raw, id) => {
+          if (!raw) return;
+          const base = raw.replace(/[（(].*?[）)]/g, '').trim();
+          const isNormal = /ノーマル|ふつう|人間ver/.test(raw) || !/[（(]/.test(raw);
+          if (!seen.has(base) || isNormal) {
+            if (!seen.has(base) || !seen.get(base).isNormal) {
+              seen.set(base, { id, label: base, short: base, isNormal });
+            }
+          }
+        });
+        const list = Array.from(seen.values()).map(({ id, label, short }) => ({ id, label, short }));
+        if (list.length > 10) {
+          VOICEVOX_VOICES = list;
+          renderCharacters();
+        }
+      } catch {}
+    }
+
     // ===== UI Rendering =====
     function renderCharacters() {
       charListEl.innerHTML = '';
       state.characters.forEach((c, idx) => {
         const card = document.createElement('div');
         card.className = 'char-card';
-        const isPreset = VOICEVOX_VOICES.some(v => v.id === c.speakerId);
         const voiceOpts = VOICEVOX_VOICES.map(v =>
           `<option value="${v.id}" ${v.id === c.speakerId ? 'selected' : ''}>${v.label}</option>`
-        ).join('') + `<option value="custom" ${!isPreset ? 'selected' : ''}>その他 (下の話者IDを手入力)</option>`;
+        ).join('');
 
         const posStyle = targetX => Math.abs(c.x - targetX) < 0.05
           ? 'border-color: var(--accent-2); background: rgba(56,189,248,0.18); font-weight:700;'
@@ -1234,19 +1258,13 @@
             <span class="hint">VOICEVOX キャラクター (声)</span>
             <select class="sel-voice">${voiceOpts}</select>
           </div>
-          <div class="grid-2" style="margin-bottom:6px;">
-            <div>
-              <span class="hint">話者ID (詳細)</span>
-              <input type="number" value="${c.speakerId}" data-field="speakerId" min="0" max="200" />
-            </div>
-            <div style="display:flex;align-items:flex-end;padding-bottom:4px;">
+          <div style="margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="hint">立ち位置 (横型時の左右配置)</span>
               <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
                 <input type="checkbox" ${c.flipX ? 'checked' : ''} data-field="flipX" style="width:auto;" /> 左右反転
               </label>
             </div>
-          </div>
-          <div style="margin-bottom:6px;">
-            <span class="hint">立ち位置 (横型時の左右配置)</span>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:2px;">
               <button type="button" class="btn btn-sm btn-pos" data-x="0.22" style="justify-content:center;${posStyle(0.22)}">⬅️ 左</button>
               <button type="button" class="btn btn-sm btn-pos" data-x="0.50" style="justify-content:center;${posStyle(0.50)}">⏺ 中央</button>
@@ -1275,22 +1293,15 @@
           </div>
         `;
         card.querySelector('.sel-voice').addEventListener('change', e => {
-          if (e.target.value === 'custom') {
-            const idInput = card.querySelector('input[data-field="speakerId"]');
-            idInput.focus();
-            idInput.select();
-            showToast('下の「話者ID (詳細)」欄に番号を入力してください');
-          } else {
-            const id = parseInt(e.target.value, 10);
-            c.speakerId = id;
-            const preset = VOICEVOX_VOICES.find(v => v.id === id);
-            if (preset && (c.name.endsWith('風') || c.name.startsWith('キャラ') || VOICEVOX_VOICES.some(v => v.short === c.name))) {
-              c.name = preset.short;
-            }
-            renderCharacters();
-            renderScript();
-            renderFrame(state.currentTime);
+          const id = parseInt(e.target.value, 10);
+          c.speakerId = id;
+          const preset = VOICEVOX_VOICES.find(v => v.id === id);
+          if (preset && (c.name.endsWith('風') || c.name.startsWith('キャラ') || VOICEVOX_VOICES.some(v => v.short === c.name))) {
+            c.name = preset.short;
           }
+          renderCharacters();
+          renderScript();
+          renderFrame(state.currentTime);
         });
         card.querySelectorAll('.btn-pos').forEach(btn => {
           btn.addEventListener('click', () => {
@@ -1623,6 +1634,7 @@
     renderCharacters();
     renderScript();
     renderFrame(0);
+    loadVoicevoxSpeakers();
   </script>
 </body>
 </html>
