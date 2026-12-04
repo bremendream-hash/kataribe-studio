@@ -227,7 +227,7 @@
     }
     .script-row {
       display: grid;
-      grid-template-columns: 32px 130px 1fr 90px 170px;
+      grid-template-columns: 32px 130px 1fr 100px 215px;
       gap: 8px;
       align-items: center;
       background: var(--panel-2);
@@ -398,12 +398,15 @@
             <span class="hint">背景動画 (MP4 / WebM)</span>
             <input type="file" id="bgVideoInput" accept="video/*" style="font-size:11px;padding:4px;" />
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
             <button class="btn btn-sm" id="btnClearBgMedia">背景画像/動画をクリア</button>
             <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
               <input type="checkbox" id="bgVideoMute" checked style="width:auto;" /> 動画音声ミュート
             </label>
           </div>
+          <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" id="matchBgVideoDur" style="width:auto;" /> 背景動画の長さまで再生・書き出しする
+          </label>
         </div>
 
         <div class="group">
@@ -556,6 +559,7 @@
       bgImage: null,
       bgVideo: null,
       bgVideoMuted: true,
+      matchBgVideoDuration: false,
       bgmBuffer: null,
       bgmVolume: 0.2,
       subSize: 54,
@@ -665,7 +669,10 @@
         items.push({ line, start, end, dur });
         t = end + state.gapSec;
       }
-      const total = items.length ? items[items.length - 1].end : 0;
+      let total = items.length ? items[items.length - 1].end : 0;
+      if (state.matchBgVideoDuration && state.bgVideo && state.bgVideo.duration) {
+        total = Math.max(total, state.bgVideo.duration);
+      }
       return { items, total };
     }
 
@@ -1392,12 +1399,30 @@
           <input type="text" class="inp-text" value="${line.text.replace(/"/g, '&quot;')}" placeholder="セリフを入力..." />
           <div class="audio-status ${statusCls}">${line.status} (${it.dur.toFixed(1)}s)</div>
           <div class="row-actions">
+            <button class="btn btn-sm btn-up" title="1つ上へ" ${idx === 0 ? 'disabled' : ''}>↑</button>
+            <button class="btn btn-sm btn-down" title="1つ下へ" ${idx === items.length - 1 ? 'disabled' : ''}>↓</button>
             <button class="btn btn-sm btn-gen" title="この行の音声を生成">🎙️</button>
             <label class="btn btn-sm" title="WAV/MP3を手動読込">📁<input type="file" accept="audio/*" class="inp-audio" style="display:none;" /></label>
             <button class="btn btn-sm btn-danger btn-del" title="削除">✕</button>
           </div>
         `;
 
+        row.querySelector('.btn-up').onclick = () => {
+          if (idx <= 0) return;
+          const tmp = state.lines[idx - 1];
+          state.lines[idx - 1] = state.lines[idx];
+          state.lines[idx] = tmp;
+          renderScript();
+          renderFrame(state.currentTime);
+        };
+        row.querySelector('.btn-down').onclick = () => {
+          if (idx >= state.lines.length - 1) return;
+          const tmp = state.lines[idx + 1];
+          state.lines[idx + 1] = state.lines[idx];
+          state.lines[idx] = tmp;
+          renderScript();
+          renderFrame(state.currentTime);
+        };
         row.querySelector('.sel-char').onchange = e => {
           line.charId = e.target.value;
           renderScript();
@@ -1479,6 +1504,7 @@
       vid.onloadeddata = () => {
         state.bgVideo = vid;
         if (vid.duration) vid.currentTime = state.currentTime % vid.duration;
+        renderFrame(state.currentTime);
       };
       vid.onseeked = () => {
         if (!state.isPlaying) renderFrame(state.currentTime);
@@ -1489,6 +1515,10 @@
     document.getElementById('bgVideoMute').onchange = e => {
       state.bgVideoMuted = e.target.checked;
       if (state.bgVideo) state.bgVideo.muted = state.bgVideoMuted;
+    };
+    document.getElementById('matchBgVideoDur').onchange = e => {
+      state.matchBgVideoDuration = e.target.checked;
+      renderFrame(state.currentTime);
     };
     document.getElementById('btnClearBgMedia').onclick = () => {
       state.bgImage = null;
