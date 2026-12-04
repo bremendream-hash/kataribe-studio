@@ -407,6 +407,7 @@
           <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
             <input type="checkbox" id="matchBgVideoDur" style="width:auto;" /> 背景動画の長さまで再生・書き出しする
           </label>
+          <div class="hint" id="bgVideoInfo" style="margin-top:4px;color:var(--accent-2);"></div>
         </div>
 
         <div class="group">
@@ -676,7 +677,7 @@
         t = end + state.gapSec;
       }
       let total = items.length ? items[items.length - 1].end : 0;
-      if (state.matchBgVideoDuration && state.bgVideo && state.bgVideo.duration) {
+      if (state.matchBgVideoDuration && state.bgVideo && Number.isFinite(state.bgVideo.duration)) {
         total = Math.max(total, state.bgVideo.duration);
       }
       return { items, total };
@@ -1523,6 +1524,16 @@
       };
       img.src = URL.createObjectURL(f);
     };
+    function updateBgVideoInfo() {
+      const el = document.getElementById('bgVideoInfo');
+      if (!el) return;
+      if (state.bgVideo && Number.isFinite(state.bgVideo.duration)) {
+        el.textContent = `読込済み動画の長さ: ${formatTime(state.bgVideo.duration)} (${state.bgVideo.duration.toFixed(1)}秒)`;
+      } else {
+        el.textContent = '';
+      }
+    }
+
     document.getElementById('bgVideoInput').onchange = e => {
       const f = e.target.files[0];
       if (!f) return;
@@ -1538,9 +1549,16 @@
       vid.muted = state.bgVideoMuted;
       vid.onloadeddata = () => {
         state.bgVideo = vid;
-        if (vid.duration) vid.currentTime = state.currentTime % vid.duration;
+        if (Number.isFinite(vid.duration) && vid.duration > 0) {
+          vid.currentTime = state.currentTime % vid.duration;
+        }
+        updateBgVideoInfo();
         renderFrame(state.currentTime);
         scheduleSaveMedia();
+      };
+      vid.ondurationchange = () => {
+        updateBgVideoInfo();
+        renderFrame(state.currentTime);
       };
       vid.onseeked = () => {
         if (!state.isPlaying) renderFrame(state.currentTime);
@@ -1569,6 +1587,7 @@
       }
       document.getElementById('bgImageInput').value = '';
       document.getElementById('bgVideoInput').value = '';
+      updateBgVideoInfo();
       renderFrame(state.currentTime);
       scheduleSaveMedia();
       showToast('背景画像/動画をクリアしました');
@@ -1979,7 +1998,14 @@
             vid.muted = state.bgVideoMuted;
             vid.onloadeddata = () => {
               state.bgVideo = vid;
-              if (vid.duration) vid.currentTime = state.currentTime % vid.duration;
+              if (Number.isFinite(vid.duration) && vid.duration > 0) {
+                vid.currentTime = state.currentTime % vid.duration;
+              }
+              updateBgVideoInfo();
+              renderFrame(state.currentTime);
+            };
+            vid.ondurationchange = () => {
+              updateBgVideoInfo();
               renderFrame(state.currentTime);
             };
             vid.onseeked = () => { if (!state.isPlaying) renderFrame(state.currentTime); };
