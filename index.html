@@ -940,10 +940,28 @@
       playStartWall = performance.now();
       const audioBase = ctxAudio.currentTime;
 
-      // Background video sync
+      // Background video sync & audio routing
       if (state.bgVideo) {
-        state.bgVideo.muted = state.bgVideoMuted;
-        if (state.bgVideo.duration) {
+        try {
+          state.bgVideo.muted = false;
+          if (!state.bgVideo._audioSrc) {
+            state.bgVideo._audioSrc = ctxAudio.createMediaElementSource(state.bgVideo);
+            state.bgVideo._gainNode = ctxAudio.createGain();
+            state.bgVideo._audioSrc.connect(state.bgVideo._gainNode);
+            state.bgVideo._gainNode.connect(ctxAudio.destination);
+          }
+          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : 1;
+          if (destNode && state.bgVideo._lastDest !== destNode) {
+            if (state.bgVideo._lastDest) {
+              try { state.bgVideo._gainNode.disconnect(state.bgVideo._lastDest); } catch {}
+            }
+            state.bgVideo._gainNode.connect(destNode);
+            state.bgVideo._lastDest = destNode;
+          }
+        } catch {
+          state.bgVideo.muted = state.bgVideoMuted;
+        }
+        if (Number.isFinite(state.bgVideo.duration) && state.bgVideo.duration > 0) {
           state.bgVideo.currentTime = startAt % state.bgVideo.duration;
         }
         state.bgVideo.play().catch(() => {});
@@ -1568,7 +1586,13 @@
     };
     document.getElementById('bgVideoMute').onchange = e => {
       state.bgVideoMuted = e.target.checked;
-      if (state.bgVideo) state.bgVideo.muted = state.bgVideoMuted;
+      if (state.bgVideo) {
+        if (state.bgVideo._gainNode) {
+          state.bgVideo._gainNode.gain.value = state.bgVideoMuted ? 0 : 1;
+        } else {
+          state.bgVideo.muted = state.bgVideoMuted;
+        }
+      }
       scheduleSaveProject();
     };
     document.getElementById('matchBgVideoDur').onchange = e => {
