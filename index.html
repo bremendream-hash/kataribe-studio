@@ -1181,29 +1181,32 @@
     }
 
     const VOICEVOX_VOICES = [
-      { id: 3, label: 'ずんだもん（ノーマル）', short: 'ずんだもん' },
-      { id: 1, label: 'ずんだもん（あまあま）', short: 'ずんだもん' },
-      { id: 7, label: 'ずんだもん（ツンツン）', short: 'ずんだもん' },
-      { id: 5, label: 'ずんだもん（セクシー）', short: 'ずんだもん' },
-      { id: 2, label: '四国めたん（ノーマル）', short: '四国めたん' },
-      { id: 0, label: '四国めたん（あまあま）', short: '四国めたん' },
-      { id: 6, label: '四国めたん（ツンツン）', short: '四国めたん' },
-      { id: 4, label: '四国めたん（セクシー）', short: '四国めたん' },
-      { id: 8, label: '春日部つむぎ（ノーマル）', short: '春日部つむぎ' },
-      { id: 10, label: '雨晴はう（ノーマル）', short: '雨晴はう' },
-      { id: 9, label: '波音リツ（ノーマル）', short: '波音リツ' },
-      { id: 11, label: '玄野武宏（ノーマル）', short: '玄野武宏' },
-      { id: 12, label: '白上虎太郎（ふつう）', short: '白上虎太郎' },
-      { id: 13, label: '青山龍星（ノーマル）', short: '青山龍星' },
-      { id: 14, label: '冥鳴ひまり（ノーマル）', short: '冥鳴ひまり' },
-      { id: 16, label: '九州そら（ノーマル）', short: '九州そら' },
-      { id: 20, label: 'もち子さん（ノーマル）', short: 'もち子さん' },
-      { id: 21, label: '剣崎雌雄（ノーマル）', short: '剣崎雌雄' },
-      { id: 23, label: 'WhiteCUL（ノーマル）', short: 'WhiteCUL' },
-      { id: 27, label: '後鬼（人間ver.）', short: '後鬼' },
-      { id: 29, label: 'No.7（ノーマル）', short: 'No.7' },
-      { id: 46, label: '小夜/SAYO（ノーマル）', short: '小夜' },
-      { id: 47, label: 'ナースロボ＿タイプＴ', short: 'ナースロボ' }
+      { id: 3, label: 'ずんだもん', short: 'ずんだもん' },
+      { id: 2, label: '四国めたん', short: '四国めたん' },
+      { id: 8, label: '春日部つむぎ', short: '春日部つむぎ' },
+      { id: 10, label: '雨晴はう', short: '雨晴はう' },
+      { id: 9, label: '波音リツ', short: '波音リツ' },
+      { id: 11, label: '玄野武宏', short: '玄野武宏' },
+      { id: 12, label: '白上虎太郎', short: '白上虎太郎' },
+      { id: 13, label: '青山龍星', short: '青山龍星' },
+      { id: 14, label: '冥鳴ひまり', short: '冥鳴ひまり' },
+      { id: 16, label: '九州そら', short: '九州そら' },
+      { id: 20, label: 'もち子さん', short: 'もち子さん' },
+      { id: 21, label: '剣崎雌雄', short: '剣崎雌雄' },
+      { id: 23, label: 'WhiteCUL', short: 'WhiteCUL' },
+      { id: 27, label: '後鬼', short: '後鬼' },
+      { id: 29, label: 'No.7', short: 'No.7' },
+      { id: 42, label: 'ちび式じい', short: 'ちび式じい' },
+      { id: 43, label: '櫻歌ミコ', short: '櫻歌ミコ' },
+      { id: 46, label: '小夜/SAYO', short: '小夜' },
+      { id: 47, label: 'ナースロボ＿タイプＴ', short: 'ナースロボ' },
+      { id: 51, label: '†聖騎士 紅桜†', short: '紅桜' },
+      { id: 52, label: '雀松朱司', short: '雀松朱司' },
+      { id: 53, label: '麒ヶ島宗麟', short: '麒ヶ島宗麟' },
+      { id: 54, label: '春歌ナナ', short: '春歌ナナ' },
+      { id: 55, label: '猫使アル', short: '猫使アル' },
+      { id: 58, label: '猫使ビィ', short: '猫使ビィ' },
+      { id: 61, label: '中国うさぎ', short: '中国うさぎ' }
     ];
 
     // ===== UI Rendering =====
@@ -1215,7 +1218,7 @@
         const isPreset = VOICEVOX_VOICES.some(v => v.id === c.speakerId);
         const voiceOpts = VOICEVOX_VOICES.map(v =>
           `<option value="${v.id}" ${v.id === c.speakerId ? 'selected' : ''}>${v.label}</option>`
-        ).join('') + `<option value="custom" ${!isPreset ? 'selected' : ''}>その他 (ID手入力)</option>`;
+        ).join('') + `<option value="custom" ${!isPreset ? 'selected' : ''}>その他 (下の話者IDを手入力)</option>`;
 
         const posStyle = targetX => Math.abs(c.x - targetX) < 0.05
           ? 'border-color: var(--accent-2); background: rgba(56,189,248,0.18); font-weight:700;'
@@ -1272,7 +1275,12 @@
           </div>
         `;
         card.querySelector('.sel-voice').addEventListener('change', e => {
-          if (e.target.value !== 'custom') {
+          if (e.target.value === 'custom') {
+            const idInput = card.querySelector('input[data-field="speakerId"]');
+            idInput.focus();
+            idInput.select();
+            showToast('下の「話者ID (詳細)」欄に番号を入力してください');
+          } else {
             const id = parseInt(e.target.value, 10);
             c.speakerId = id;
             const preset = VOICEVOX_VOICES.find(v => v.id === id);
