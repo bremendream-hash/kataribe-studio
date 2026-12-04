@@ -528,8 +528,11 @@
             <button class="btn btn-sm" id="btnSaveChars">💾 キャラ保存 (.json)</button>
             <button class="btn btn-sm" id="btnLoadChars">📂 キャラ読込</button>
           </div>
-          <button class="btn btn-sm btn-danger" id="btnResetChars" style="width:100%;justify-content:center;">🗑️ キャラを初期状態に戻す</button>
-          <p class="hint" style="margin:6px 0 0;">※キャラ設定と立ち絵はブラウザに自動保存されます。</p>
+          <div class="grid-2" style="margin-bottom:6px;">
+            <button class="btn btn-sm btn-danger" id="btnResetWork">🗑️ 作業リセット</button>
+            <button class="btn btn-sm btn-danger" id="btnResetChars">🗑️ キャラ初期化</button>
+          </div>
+          <p class="hint" style="margin:6px 0 0;">※台本・背景・BGM・キャラ設定はすべてブラウザに自動保存されます。</p>
           <input type="file" id="loadJsonInput" accept=".json" style="display:none;" />
           <input type="file" id="loadCharsInput" accept=".json" style="display:none;" />
         </div>
@@ -557,10 +560,13 @@
       aspect: '9:16',
       bgColor: '#1b2838',
       bgImage: null,
+      bgImageBlob: null,
       bgVideo: null,
+      bgVideoBlob: null,
       bgVideoMuted: true,
       matchBgVideoDuration: false,
       bgmBuffer: null,
+      bgmRaw: null,
       bgmVolume: 0.2,
       subSize: 54,
       subPos: 'bottom',
@@ -1184,12 +1190,15 @@
           arrayBuf = await res.arrayBuffer();
         }
 
+        line.audioRaw = arrayBuf.slice(0);
         const ctxAudio = getAudioCtx();
         const audioBuffer = await ctxAudio.decodeAudioData(arrayBuf);
         line.audioBuffer = audioBuffer;
         line.duration = audioBuffer.duration;
         line.envelope = buildEnvelope(audioBuffer);
         line.status = '完了';
+        scheduleSaveProject();
+        scheduleSaveMedia();
       } catch (err) {
         console.error(err);
         line.status = '失敗(ファイル可)';
@@ -1414,6 +1423,7 @@
           state.lines[idx] = tmp;
           renderScript();
           renderFrame(state.currentTime);
+          scheduleSaveProject();
         };
         row.querySelector('.btn-down').onclick = () => {
           if (idx >= state.lines.length - 1) return;
@@ -1422,15 +1432,18 @@
           state.lines[idx] = tmp;
           renderScript();
           renderFrame(state.currentTime);
+          scheduleSaveProject();
         };
         row.querySelector('.sel-char').onchange = e => {
           line.charId = e.target.value;
           renderScript();
           renderFrame(state.currentTime);
+          scheduleSaveProject();
         };
         row.querySelector('.inp-text').oninput = e => {
           line.text = e.target.value;
           renderFrame(state.currentTime);
+          scheduleSaveProject();
         };
         row.querySelector('.btn-gen').onclick = () => generateAudioForLine(line);
         row.querySelector('.inp-audio').onchange = async e => {
@@ -1438,6 +1451,7 @@
           if (!file) return;
           try {
             const buf = await file.arrayBuffer();
+            line.audioRaw = buf.slice(0);
             const audioBuffer = await getAudioCtx().decodeAudioData(buf);
             line.audioBuffer = audioBuffer;
             line.duration = audioBuffer.duration;
@@ -1445,6 +1459,8 @@
             line.status = '完了';
             renderScript();
             renderFrame(state.currentTime);
+            scheduleSaveProject();
+            scheduleSaveMedia();
             showToast('音声ファイルを読み込みました');
           } catch {
             showToast('音声ファイルの読み込みに失敗しました');
@@ -1454,6 +1470,8 @@
           state.lines = state.lines.filter(l => l.id !== line.id);
           renderScript();
           renderFrame(state.currentTime);
+          scheduleSaveProject();
+          scheduleSaveMedia();
         };
 
         scriptListEl.appendChild(row);
@@ -1471,20 +1489,24 @@
         canvas.height = 1080;
       }
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
 
     document.getElementById('bgColor').oninput = e => {
       state.bgColor = e.target.value;
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
 
     document.getElementById('bgImageInput').onchange = e => {
       const f = e.target.files[0];
       if (!f) return;
+      state.bgImageBlob = f;
       const img = new Image();
       img.onload = () => {
         state.bgImage = img;
         renderFrame(state.currentTime);
+        scheduleSaveMedia();
         showToast('背景画像を読み込みました');
       };
       img.src = URL.createObjectURL(f);
@@ -1492,6 +1514,7 @@
     document.getElementById('bgVideoInput').onchange = e => {
       const f = e.target.files[0];
       if (!f) return;
+      state.bgVideoBlob = f;
       if (state.bgVideo) {
         state.bgVideo.pause();
         URL.revokeObjectURL(state.bgVideo.src);
@@ -1505,6 +1528,7 @@
         state.bgVideo = vid;
         if (vid.duration) vid.currentTime = state.currentTime % vid.duration;
         renderFrame(state.currentTime);
+        scheduleSaveMedia();
       };
       vid.onseeked = () => {
         if (!state.isPlaying) renderFrame(state.currentTime);
@@ -1515,13 +1539,17 @@
     document.getElementById('bgVideoMute').onchange = e => {
       state.bgVideoMuted = e.target.checked;
       if (state.bgVideo) state.bgVideo.muted = state.bgVideoMuted;
+      scheduleSaveProject();
     };
     document.getElementById('matchBgVideoDur').onchange = e => {
       state.matchBgVideoDuration = e.target.checked;
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
     document.getElementById('btnClearBgMedia').onclick = () => {
       state.bgImage = null;
+      state.bgImageBlob = null;
+      state.bgVideoBlob = null;
       if (state.bgVideo) {
         state.bgVideo.pause();
         URL.revokeObjectURL(state.bgVideo.src);
@@ -1530,6 +1558,7 @@
       document.getElementById('bgImageInput').value = '';
       document.getElementById('bgVideoInput').value = '';
       renderFrame(state.currentTime);
+      scheduleSaveMedia();
       showToast('背景画像/動画をクリアしました');
     };
 
@@ -1537,12 +1566,15 @@
       const f = e.target.files[0];
       if (!f) return;
       const buf = await f.arrayBuffer();
+      state.bgmRaw = buf.slice(0);
       state.bgmBuffer = await getAudioCtx().decodeAudioData(buf);
+      scheduleSaveMedia();
       showToast('BGMを読み込みました');
     };
     document.getElementById('bgmVolume').oninput = e => {
       state.bgmVolume = parseFloat(e.target.value);
       document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
+      scheduleSaveProject();
     };
 
     document.getElementById('ttsProvider').onchange = e => {
@@ -1550,28 +1582,34 @@
       document.getElementById('voicevoxSettings').style.display = v === 'voicevox_web' ? 'block' : 'none';
       document.getElementById('openaiSettings').style.display = v === 'openai' ? 'block' : 'none';
       document.getElementById('webspeechSettings').style.display = v === 'webspeech' ? 'block' : 'none';
+      scheduleSaveProject();
     };
 
     document.getElementById('subSize').oninput = e => {
       state.subSize = parseInt(e.target.value || '54', 10);
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
     document.getElementById('subPos').onchange = e => {
       state.subPos = e.target.value;
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
     document.getElementById('gapSec').oninput = e => {
       state.gapSec = parseFloat(e.target.value || '0.25');
       renderScript();
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
     document.getElementById('charScale').oninput = e => {
       state.charScale = parseFloat(e.target.value || '1');
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
     document.getElementById('charDisplayMode').onchange = e => {
       state.charDisplayMode = e.target.value;
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
 
     document.getElementById('btnAddChar').onclick = () => {
@@ -1601,11 +1639,13 @@
         text: '新しいセリフです。',
         duration: 2.5,
         audioBuffer: null,
+        audioRaw: null,
         envelope: [],
         status: '未生成'
       });
       renderScript();
       renderFrame(state.currentTime);
+      scheduleSaveProject();
     };
 
     document.getElementById('btnGenAll').onclick = async () => {
@@ -1644,7 +1684,7 @@
         subSize: state.subSize,
         subPos: state.subPos,
         gapSec: state.gapSec,
-        characters: state.characters.map(c => ({ ...c, imgClosed: null, imgOpen: null })),
+        characters: state.characters.map(c => ({ ...c, imgClosed: null, imgOpen: null, imgClosedData: null, imgOpenData: null })),
         lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration }))
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -1663,18 +1703,22 @@
       state.subSize = data.subSize || 54;
       state.subPos = data.subPos || 'bottom';
       state.gapSec = data.gapSec ?? 0.25;
-      if (data.characters) state.characters = data.characters;
+      if (data.characters) state.characters = await restoreCharacterImages(data.characters);
       if (data.lines) {
-        state.lines = data.lines.map(l => ({ ...l, audioBuffer: null, envelope: [], status: '未生成' }));
+        state.lines = data.lines.map(l => ({ ...l, audioBuffer: null, audioRaw: null, envelope: [], status: '未生成' }));
       }
+      applySettingsToUI();
       renderCharacters();
       renderScript();
       renderFrame(0);
+      scheduleSaveProject();
+      scheduleSaveMedia();
       showToast('台本を読み込みました');
     };
 
-    // ===== Character Persistence (IndexedDB + File) =====
+    // ===== Persistence (IndexedDB + File) =====
     const DEFAULT_CHARACTERS = JSON.parse(JSON.stringify(state.characters));
+    const DEFAULT_LINES = JSON.parse(JSON.stringify(state.lines));
 
     function serializeCharacters(chars) {
       return chars.map(c => ({
@@ -1721,6 +1765,22 @@
       });
     }
 
+    function applySettingsToUI() {
+      document.getElementById('aspectSelect').value = state.aspect;
+      canvas.width = state.aspect === '9:16' ? 1080 : 1920;
+      canvas.height = state.aspect === '9:16' ? 1920 : 1080;
+      document.getElementById('bgColor').value = state.bgColor;
+      document.getElementById('bgmVolume').value = state.bgmVolume;
+      document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
+      document.getElementById('bgVideoMute').checked = state.bgVideoMuted;
+      document.getElementById('matchBgVideoDur').checked = state.matchBgVideoDuration;
+      document.getElementById('subSize').value = state.subSize;
+      document.getElementById('subPos').value = state.subPos;
+      document.getElementById('gapSec').value = state.gapSec;
+      document.getElementById('charScale').value = state.charScale;
+      document.getElementById('charDisplayMode').value = state.charDisplayMode;
+    }
+
     async function saveCharactersToDB() {
       try {
         const db = await openStudioDB();
@@ -1729,21 +1789,160 @@
       } catch {}
     }
 
-    async function loadCharactersFromDB() {
+    let saveProjTimer = null;
+    function scheduleSaveProject() {
+      clearTimeout(saveProjTimer);
+      saveProjTimer = setTimeout(saveProjectToDB, 300);
+    }
+
+    async function saveProjectToDB() {
       try {
         const db = await openStudioDB();
-        const saved = await new Promise(resolve => {
+        const payload = {
+          aspect: state.aspect,
+          bgColor: state.bgColor,
+          bgVideoMuted: state.bgVideoMuted,
+          matchBgVideoDuration: state.matchBgVideoDuration,
+          bgmVolume: state.bgmVolume,
+          subSize: state.subSize,
+          subPos: state.subPos,
+          gapSec: state.gapSec,
+          charScale: state.charScale,
+          charDisplayMode: state.charDisplayMode,
+          ttsProvider: document.getElementById('ttsProvider').value,
+          lines: state.lines.map(l => ({
+            id: l.id,
+            charId: l.charId,
+            text: l.text,
+            duration: l.duration,
+            status: l.status
+          }))
+        };
+        const tx = db.transaction('settings', 'readwrite');
+        tx.objectStore('settings').put(payload, 'project_meta_v1');
+      } catch {}
+    }
+
+    let saveMediaTimer = null;
+    function scheduleSaveMedia() {
+      clearTimeout(saveMediaTimer);
+      saveMediaTimer = setTimeout(saveMediaToDB, 400);
+    }
+
+    async function saveMediaToDB() {
+      try {
+        const db = await openStudioDB();
+        const lineAudioMap = {};
+        state.lines.forEach(l => {
+          if (l.audioRaw) lineAudioMap[l.id] = l.audioRaw;
+        });
+        const mediaPayload = {
+          bgImageBlob: state.bgImageBlob || null,
+          bgVideoBlob: state.bgVideoBlob || null,
+          bgmRaw: state.bgmRaw || null,
+          lineAudioMap
+        };
+        const tx = db.transaction('settings', 'readwrite');
+        tx.objectStore('settings').put(mediaPayload, 'media_v1');
+      } catch {}
+    }
+
+    async function loadProjectFromDB() {
+      try {
+        const db = await openStudioDB();
+        const getKey = key => new Promise(resolve => {
           const tx = db.transaction('settings', 'readonly');
-          const req = tx.objectStore('settings').get('characters_v1');
+          const req = tx.objectStore('settings').get(key);
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => resolve(null);
         });
-        if (Array.isArray(saved) && saved.length > 0) {
-          state.characters = await restoreCharacterImages(saved);
-          renderCharacters();
-          renderScript();
-          renderFrame(state.currentTime);
+
+        const [savedChars, savedProj, savedMedia] = await Promise.all([
+          getKey('characters_v1'),
+          getKey('project_meta_v1'),
+          getKey('media_v1')
+        ]);
+
+        if (Array.isArray(savedChars) && savedChars.length > 0) {
+          state.characters = await restoreCharacterImages(savedChars);
         }
+
+        if (savedProj) {
+          state.aspect = savedProj.aspect || '9:16';
+          state.bgColor = savedProj.bgColor || '#1b2838';
+          state.bgVideoMuted = savedProj.bgVideoMuted ?? true;
+          state.matchBgVideoDuration = savedProj.matchBgVideoDuration ?? false;
+          state.bgmVolume = savedProj.bgmVolume ?? 0.2;
+          state.subSize = savedProj.subSize || 54;
+          state.subPos = savedProj.subPos || 'bottom';
+          state.gapSec = savedProj.gapSec ?? 0.25;
+          state.charScale = savedProj.charScale ?? 1.0;
+          state.charDisplayMode = savedProj.charDisplayMode || 'auto';
+          if (savedProj.ttsProvider) {
+            const sel = document.getElementById('ttsProvider');
+            sel.value = savedProj.ttsProvider;
+            sel.dispatchEvent(new Event('change'));
+          }
+          if (Array.isArray(savedProj.lines) && savedProj.lines.length > 0) {
+            state.lines = savedProj.lines.map(l => ({
+              ...l,
+              audioBuffer: null,
+              audioRaw: null,
+              envelope: []
+            }));
+          }
+        }
+
+        if (savedMedia) {
+          const offlineCtx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+          if (savedMedia.bgImageBlob) {
+            state.bgImageBlob = savedMedia.bgImageBlob;
+            const img = new Image();
+            img.onload = () => { state.bgImage = img; renderFrame(state.currentTime); };
+            img.src = URL.createObjectURL(savedMedia.bgImageBlob);
+          }
+          if (savedMedia.bgVideoBlob) {
+            state.bgVideoBlob = savedMedia.bgVideoBlob;
+            const vid = document.createElement('video');
+            vid.src = URL.createObjectURL(savedMedia.bgVideoBlob);
+            vid.loop = true;
+            vid.playsInline = true;
+            vid.muted = state.bgVideoMuted;
+            vid.onloadeddata = () => {
+              state.bgVideo = vid;
+              if (vid.duration) vid.currentTime = state.currentTime % vid.duration;
+              renderFrame(state.currentTime);
+            };
+            vid.onseeked = () => { if (!state.isPlaying) renderFrame(state.currentTime); };
+            vid.load();
+          }
+          if (savedMedia.bgmRaw) {
+            try {
+              state.bgmRaw = savedMedia.bgmRaw;
+              state.bgmBuffer = await offlineCtx.decodeAudioData(savedMedia.bgmRaw.slice(0));
+            } catch {}
+          }
+          if (savedMedia.lineAudioMap) {
+            for (const line of state.lines) {
+              const raw = savedMedia.lineAudioMap[line.id];
+              if (raw) {
+                try {
+                  line.audioRaw = raw;
+                  const buf = await offlineCtx.decodeAudioData(raw.slice(0));
+                  line.audioBuffer = buf;
+                  line.duration = buf.duration;
+                  line.envelope = buildEnvelope(buf);
+                  line.status = '完了';
+                } catch {}
+              }
+            }
+          }
+        }
+
+        applySettingsToUI();
+        renderCharacters();
+        renderScript();
+        renderFrame(0);
       } catch {}
     }
 
@@ -1775,6 +1974,7 @@
       }
     };
     document.getElementById('btnResetChars').onclick = () => {
+      if (!confirm('登録したキャラクター設定と立ち絵をすべて初期状態に戻します。本当によろしいですか？')) return;
       state.characters = JSON.parse(JSON.stringify(DEFAULT_CHARACTERS));
       renderCharacters();
       renderScript();
@@ -1782,12 +1982,47 @@
       saveCharactersToDB();
       showToast('キャラを初期状態に戻しました');
     };
+    document.getElementById('btnResetWork').onclick = () => {
+      if (!confirm('これまでの台本・背景画像・背景動画・BGM・各種設定をすべて初期状態に戻します。本当によろしいですか？')) return;
+      stopPlayback();
+      state.aspect = '9:16';
+      state.bgColor = '#1b2838';
+      state.bgImage = null;
+      state.bgImageBlob = null;
+      if (state.bgVideo) {
+        state.bgVideo.pause();
+        URL.revokeObjectURL(state.bgVideo.src);
+        state.bgVideo = null;
+      }
+      state.bgVideoBlob = null;
+      state.bgVideoMuted = true;
+      state.matchBgVideoDuration = false;
+      state.bgmBuffer = null;
+      state.bgmRaw = null;
+      state.bgmVolume = 0.2;
+      state.subSize = 54;
+      state.subPos = 'bottom';
+      state.gapSec = 0.25;
+      state.charScale = 1.0;
+      state.charDisplayMode = 'auto';
+      state.currentTime = 0;
+      state.lines = JSON.parse(JSON.stringify(DEFAULT_LINES));
+      document.getElementById('bgImageInput').value = '';
+      document.getElementById('bgVideoInput').value = '';
+      document.getElementById('bgmInput').value = '';
+      applySettingsToUI();
+      renderScript();
+      renderFrame(0);
+      saveProjectToDB();
+      saveMediaToDB();
+      showToast('作業状態を初期状態にリセットしました');
+    };
 
     // Init
     renderCharacters();
     renderScript();
     renderFrame(0);
-    loadCharactersFromDB();
+    loadProjectFromDB();
   </script>
 </body>
 </html>
