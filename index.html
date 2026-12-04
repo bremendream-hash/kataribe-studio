@@ -1180,22 +1180,61 @@
       renderFrame(state.currentTime);
     }
 
+    const VOICEVOX_VOICES = [
+      { id: 3, label: 'ずんだもん（ノーマル）', short: 'ずんだもん' },
+      { id: 1, label: 'ずんだもん（あまあま）', short: 'ずんだもん' },
+      { id: 7, label: 'ずんだもん（ツンツン）', short: 'ずんだもん' },
+      { id: 5, label: 'ずんだもん（セクシー）', short: 'ずんだもん' },
+      { id: 2, label: '四国めたん（ノーマル）', short: '四国めたん' },
+      { id: 0, label: '四国めたん（あまあま）', short: '四国めたん' },
+      { id: 6, label: '四国めたん（ツンツン）', short: '四国めたん' },
+      { id: 4, label: '四国めたん（セクシー）', short: '四国めたん' },
+      { id: 8, label: '春日部つむぎ（ノーマル）', short: '春日部つむぎ' },
+      { id: 10, label: '雨晴はう（ノーマル）', short: '雨晴はう' },
+      { id: 9, label: '波音リツ（ノーマル）', short: '波音リツ' },
+      { id: 11, label: '玄野武宏（ノーマル）', short: '玄野武宏' },
+      { id: 12, label: '白上虎太郎（ふつう）', short: '白上虎太郎' },
+      { id: 13, label: '青山龍星（ノーマル）', short: '青山龍星' },
+      { id: 14, label: '冥鳴ひまり（ノーマル）', short: '冥鳴ひまり' },
+      { id: 16, label: '九州そら（ノーマル）', short: '九州そら' },
+      { id: 20, label: 'もち子さん（ノーマル）', short: 'もち子さん' },
+      { id: 21, label: '剣崎雌雄（ノーマル）', short: '剣崎雌雄' },
+      { id: 23, label: 'WhiteCUL（ノーマル）', short: 'WhiteCUL' },
+      { id: 27, label: '後鬼（人間ver.）', short: '後鬼' },
+      { id: 29, label: 'No.7（ノーマル）', short: 'No.7' },
+      { id: 46, label: '小夜/SAYO（ノーマル）', short: '小夜' },
+      { id: 47, label: 'ナースロボ＿タイプＴ', short: 'ナースロボ' }
+    ];
+
     // ===== UI Rendering =====
     function renderCharacters() {
       charListEl.innerHTML = '';
       state.characters.forEach((c, idx) => {
         const card = document.createElement('div');
         card.className = 'char-card';
+        const isPreset = VOICEVOX_VOICES.some(v => v.id === c.speakerId);
+        const voiceOpts = VOICEVOX_VOICES.map(v =>
+          `<option value="${v.id}" ${v.id === c.speakerId ? 'selected' : ''}>${v.label}</option>`
+        ).join('') + `<option value="custom" ${!isPreset ? 'selected' : ''}>その他 (ID手入力)</option>`;
+
+        const posStyle = targetX => Math.abs(c.x - targetX) < 0.05
+          ? 'border-color: var(--accent-2); background: rgba(56,189,248,0.18); font-weight:700;'
+          : '';
+
         card.innerHTML = `
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
             <input type="text" value="${c.name}" data-field="name" style="font-weight:700;" />
             <input type="color" value="${c.color}" data-field="color" style="width:38px;height:30px;padding:1px;" title="テーマ色" />
             <input type="color" value="${c.stroke}" data-field="stroke" style="width:38px;height:30px;padding:1px;" title="字幕フチ色" />
           </div>
+          <div style="margin-bottom:6px;">
+            <span class="hint">VOICEVOX キャラクター (声)</span>
+            <select class="sel-voice">${voiceOpts}</select>
+          </div>
           <div class="grid-2" style="margin-bottom:6px;">
             <div>
-              <span class="hint">VOICEVOX ID</span>
-              <input type="number" value="${c.speakerId}" data-field="speakerId" min="0" max="100" />
+              <span class="hint">話者ID (詳細)</span>
+              <input type="number" value="${c.speakerId}" data-field="speakerId" min="0" max="200" />
             </div>
             <div style="display:flex;align-items:flex-end;padding-bottom:4px;">
               <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
@@ -1203,9 +1242,17 @@
               </label>
             </div>
           </div>
+          <div style="margin-bottom:6px;">
+            <span class="hint">立ち位置 (横型時の左右配置)</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:2px;">
+              <button type="button" class="btn btn-sm btn-pos" data-x="0.22" style="justify-content:center;${posStyle(0.22)}">⬅️ 左</button>
+              <button type="button" class="btn btn-sm btn-pos" data-x="0.50" style="justify-content:center;${posStyle(0.50)}">⏺ 中央</button>
+              <button type="button" class="btn btn-sm btn-pos" data-x="0.78" style="justify-content:center;${posStyle(0.78)}">➡️ 右</button>
+            </div>
+          </div>
           <div class="grid-2" style="margin-bottom:6px;">
             <div>
-              <span class="hint">X位置(0左-1右)</span>
+              <span class="hint">X位置微調整(0-1)</span>
               <input type="number" value="${c.x}" data-field="x" min="0.0" max="1.0" step="0.05" />
             </div>
             <div>
@@ -1224,6 +1271,26 @@
             </label>
           </div>
         `;
+        card.querySelector('.sel-voice').addEventListener('change', e => {
+          if (e.target.value !== 'custom') {
+            const id = parseInt(e.target.value, 10);
+            c.speakerId = id;
+            const preset = VOICEVOX_VOICES.find(v => v.id === id);
+            if (preset && (c.name.endsWith('風') || c.name.startsWith('キャラ') || VOICEVOX_VOICES.some(v => v.short === c.name))) {
+              c.name = preset.short;
+            }
+            renderCharacters();
+            renderScript();
+            renderFrame(state.currentTime);
+          }
+        });
+        card.querySelectorAll('.btn-pos').forEach(btn => {
+          btn.addEventListener('click', () => {
+            c.x = parseFloat(btn.dataset.x);
+            renderCharacters();
+            renderFrame(state.currentTime);
+          });
+        });
         card.querySelectorAll('input[data-field]').forEach(inp => {
           inp.addEventListener('change', e => {
             const f = e.target.dataset.field;
@@ -1232,6 +1299,7 @@
             } else {
               c[f] = (f === 'speakerId' || f === 'x' || f === 'y') ? parseFloat(e.target.value) : e.target.value;
             }
+            renderCharacters();
             renderScript();
             renderFrame(state.currentTime);
           });
