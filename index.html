@@ -105,7 +105,7 @@
       flex: 1;
       display: grid;
       grid-template-columns: 320px 1fr 340px;
-      grid-template-rows: 1fr 220px;
+      grid-template-rows: 1fr 270px;
       min-height: 0;
     }
     .workspace.hide-left {
@@ -214,35 +214,215 @@
       flex-direction: column;
       min-height: 0;
     }
-    .timeline-bar {
-      height: 44px;
-      background: #12151d;
-      border-bottom: 1px solid var(--border);
+    .timeline-pane.mode-timeline .script-list { display: none; }
+    .timeline-pane.mode-timeline .mt-container { flex: 1; }
+    .timeline-pane.mode-script .mt-container { display: none; }
+    .timeline-pane.mode-script .mt-edit-only { display: none !important; }
+    .timeline-pane.mode-split .mt-container { height: 148px; flex-shrink: 0; }
+    .mt-toolbar {
       display: flex;
       align-items: center;
-      padding: 0 12px;
-      gap: 4px;
-      overflow-x: auto;
+      gap: 6px;
+      padding: 5px 12px;
+      background: #141720;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
       flex-shrink: 0;
     }
-    .tl-clip {
-      height: 28px;
-      border-radius: 6px;
+    .mt-tab-group {
+      display: inline-flex;
+      background: #0d0f15;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .mt-tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .mt-tab.active {
+      background: var(--panel-2);
+      color: var(--text);
+      font-weight: 700;
+    }
+    .mt-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+    .mt-container {
+      display: flex;
+      background: #10131a;
+      border-bottom: 1px solid var(--border);
+      min-height: 120px;
+      overflow: hidden;
+      position: relative;
+      user-select: none;
+    }
+    .mt-labels {
+      width: 96px;
+      flex-shrink: 0;
+      background: #141822;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 4;
+    }
+    .mt-label-ruler {
+      height: 24px;
+      border-bottom: 1px solid var(--border);
+      font-size: 10px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
       padding: 0 8px;
+    }
+    .mt-label-row {
+      flex: 1;
+      min-height: 32px;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 8px;
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .mt-scroll {
+      flex: 1;
+      overflow-x: auto;
+      overflow-y: hidden;
+      position: relative;
+      background: #0d1016;
+    }
+    .mt-canvas {
+      position: relative;
+      height: 100%;
+      min-width: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+    .mt-ruler {
+      height: 24px;
+      background: #131722;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .mt-tick {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-left: 1px solid rgba(255,255,255,0.14);
+      font-size: 10px;
+      color: var(--muted);
+      padding-left: 3px;
+      padding-top: 2px;
+      pointer-events: none;
+    }
+    .mt-track {
+      flex: 1;
+      min-height: 32px;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .mt-bgm-bg {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      background: repeating-linear-gradient(45deg, rgba(168, 85, 247, 0.08), rgba(168, 85, 247, 0.08) 8px, rgba(168, 85, 247, 0.14) 8px, rgba(168, 85, 247, 0.14) 16px);
+      border: 1px dashed rgba(168, 85, 247, 0.35);
+      border-radius: 5px;
+      font-size: 10px;
+      color: rgba(216, 180, 254, 0.75);
+      display: flex;
+      align-items: center;
+      padding-left: 8px;
+      pointer-events: none;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .mt-clip {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      border-radius: 6px;
+      padding: 0 10px;
       font-size: 11px;
       display: flex;
       align-items: center;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      cursor: pointer;
-      border: 1px solid rgba(255,255,255,0.18);
-      flex-shrink: 0;
-      transition: transform 0.1s;
+      cursor: grab;
+      border: 1px solid rgba(255,255,255,0.22);
+      transition: box-shadow 0.1s;
+      box-sizing: border-box;
     }
-    .tl-clip.active {
+    .mt-clip:active { cursor: grabbing; }
+    .mt-clip.selected {
       outline: 2px solid #fff;
-      transform: translateY(-1px);
+      z-index: 3;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    .mt-clip.type-video {
+      background: rgba(56, 189, 248, 0.25);
+      border-color: #38bdf8;
+      color: #e0f2fe;
+    }
+    .mt-clip.type-audio {
+      background: rgba(168, 85, 247, 0.28);
+      border-color: #c084fc;
+      color: #f3e8ff;
+    }
+    .mt-trim-handle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 8px;
+      cursor: ew-resize;
+      z-index: 4;
+      background: rgba(255,255,255,0.12);
+      opacity: 0;
+      transition: opacity 0.12s;
+    }
+    .mt-clip:hover .mt-trim-handle,
+    .mt-clip.selected .mt-trim-handle {
+      opacity: 1;
+    }
+    .mt-trim-handle.left { left: 0; border-radius: 5px 0 0 5px; border-right: 1px solid rgba(255,255,255,0.45); }
+    .mt-trim-handle.right { right: 0; border-radius: 0 5px 5px 0; border-left: 1px solid rgba(255,255,255,0.45); }
+    .mt-playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #ef4444;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .mt-playhead-knob {
+      position: absolute;
+      top: 0;
+      left: -6px;
+      width: 14px;
+      height: 14px;
+      background: #ef4444;
+      clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+      cursor: ew-resize;
+      pointer-events: auto;
     }
     .script-list {
       flex: 1;
@@ -629,14 +809,51 @@
     </div>
 
     <!-- Bottom: Timeline & Script -->
-    <div class="timeline-pane">
-      <div class="pane-header">
-        <span>📝 台本 & タイムライン（上のバーをクリックで頭出し）</span>
-        <div style="display:flex;gap:8px;">
+    <div class="timeline-pane mode-split" id="timelinePane">
+      <div class="mt-toolbar">
+        <div class="mt-tab-group">
+          <button class="mt-tab active" data-mode="split">⚡ 両方</button>
+          <button class="mt-tab" data-mode="timeline">🎬 タイムライン</button>
+          <button class="mt-tab" data-mode="script">📝 台本リスト</button>
+        </div>
+        <div class="mt-divider mt-edit-only"></div>
+        <button class="btn btn-sm mt-edit-only" id="btnMtSplit" title="再生ヘッドの位置で選択中の動画・音素材を分割">✂️ 分割</button>
+        <button class="btn btn-sm btn-danger mt-edit-only" id="btnMtDelete" title="選択中のクリップを削除">🗑️ 削除</button>
+        <button class="btn btn-sm mt-edit-only" id="btnMtAddVideo" title="動画素材を追加">🎬 動画追加</button>
+        <button class="btn btn-sm mt-edit-only" id="btnMtAddAudio" title="効果音・BGM素材をタイムラインに追加">🔊 音素材追加</button>
+        <input type="file" id="audioClipInput" accept="audio/*" multiple style="display:none;" />
+        <div id="mtSelectedAudioCtrl" class="mt-edit-only" style="display:none;align-items:center;gap:6px;margin-left:4px;font-size:11px;color:var(--muted);">
+          <span>音量</span>
+          <input type="range" id="mtAudioVol" min="0" max="1.5" step="0.05" value="0.8" style="width:72px;" />
+          <span id="mtAudioVolLabel" style="min-width:32px;">80%</span>
+        </div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+          <div class="mt-edit-only" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);">
+            <span>🔍</span>
+            <input type="range" id="mtZoom" min="20" max="120" step="5" value="50" style="width:72px;" title="タイムライン拡大・縮小" />
+          </div>
           <button class="btn btn-sm btn-primary" id="btnAddLine">＋ セリフを追加</button>
         </div>
       </div>
-      <div class="timeline-bar" id="timelineBar"></div>
+      <div class="mt-container" id="mtContainer">
+        <div class="mt-labels">
+          <div class="mt-label-ruler">時間軸</div>
+          <div class="mt-label-row">🎥 動画</div>
+          <div class="mt-label-row">💬 セリフ</div>
+          <div class="mt-label-row">🔊 音素材</div>
+        </div>
+        <div class="mt-scroll" id="mtScroll">
+          <div class="mt-canvas" id="mtCanvas">
+            <div class="mt-ruler" id="mtRuler"></div>
+            <div class="mt-track" id="mtTrackVideo"></div>
+            <div class="mt-track" id="mtTrackScript"></div>
+            <div class="mt-track" id="mtTrackAudio"></div>
+            <div class="mt-playhead" id="mtPlayhead" style="left:0px;">
+              <div class="mt-playhead-knob" id="mtPlayheadKnob"></div>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="script-list" id="scriptList"></div>
     </div>
   </div>
@@ -651,6 +868,7 @@
       bgImage: null,
       bgImageBlob: null,
       bgClips: [],
+      audioClips: [],
       bgVideoMuted: true,
       matchBgVideoDuration: false,
       bgmBuffer: null,
@@ -668,6 +886,9 @@
       currentTime: 0,
       activeLineId: null,
       speakingLineId: null,
+      pxPerSec: 50,
+      selectedClip: null,
+      timelineViewMode: 'split',
       characters: [
         {
           id: 'zunda',
@@ -742,7 +963,14 @@
     const ctx = canvas.getContext('2d');
     const charListEl = document.getElementById('charList');
     const scriptListEl = document.getElementById('scriptList');
-    const timelineBarEl = document.getElementById('timelineBar');
+    const timelinePaneEl = document.getElementById('timelinePane');
+    const mtScrollEl = document.getElementById('mtScroll');
+    const mtCanvasEl = document.getElementById('mtCanvas');
+    const mtRulerEl = document.getElementById('mtRuler');
+    const mtTrackVideoEl = document.getElementById('mtTrackVideo');
+    const mtTrackScriptEl = document.getElementById('mtTrackScript');
+    const mtTrackAudioEl = document.getElementById('mtTrackAudio');
+    const mtPlayheadEl = document.getElementById('mtPlayhead');
     const seekBar = document.getElementById('seekBar');
     const timeReadout = document.getElementById('timeReadout');
     const toastEl = document.getElementById('toast');
@@ -756,6 +984,12 @@
 
     // ===== Timing Helpers =====
     function getBgClipLen(c) {
+      const start = Math.max(0, Number(c.trimStart) || 0);
+      const end = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 0);
+      return Math.max(0.1, end - start);
+    }
+
+    function getAudioClipLen(c) {
       const start = Math.max(0, Number(c.trimStart) || 0);
       const end = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 0);
       return Math.max(0.1, end - start);
@@ -801,6 +1035,10 @@
       const bgTotal = getTotalBgClipsDuration();
       if (state.matchBgVideoDuration && bgTotal > 0) {
         total = Math.max(total, bgTotal);
+      }
+      for (const ac of state.audioClips) {
+        const end = (Number(ac.startTime) || 0) + getAudioClipLen(ac);
+        if (end > total) total = end;
       }
       return { items, total };
     }
@@ -1034,6 +1272,9 @@
       seekBar.max = Math.max(0.5, total).toFixed(2);
       seekBar.value = timeSec.toFixed(2);
       timeReadout.textContent = `${formatTime(timeSec)} / ${formatTime(total)}`;
+      if (mtPlayheadEl) {
+        mtPlayheadEl.style.left = `${Math.max(0, timeSec) * state.pxPerSec}px`;
+      }
     }
 
     // ===== Playback Engine =====
@@ -1153,6 +1394,31 @@
         state._bgmGainNode = gain;
         bgmSrc.start(audioBase, startAt % state.bgmBuffer.duration);
         scheduledSources.push(bgmSrc);
+      }
+
+      // Schedule timeline audioClips
+      for (const ac of state.audioClips) {
+        if (!ac.buffer) continue;
+        const clipLen = getAudioClipLen(ac);
+        const clipStart = Math.max(0, Number(ac.startTime) || 0);
+        const clipEnd = clipStart + clipLen;
+        if (clipEnd <= startAt) continue;
+
+        const src = ctxAudio.createBufferSource();
+        src.buffer = ac.buffer;
+        const gain = ctxAudio.createGain();
+        gain.gain.value = ac.volume ?? 0.8;
+        src.connect(gain);
+        gain.connect(ctxAudio.destination);
+        if (destNode) gain.connect(destNode);
+        ac._gainNode = gain;
+
+        const delay = Math.max(0, clipStart - startAt);
+        const offsetInClip = Math.max(0, startAt - clipStart);
+        const bufOffset = Math.max(0, (Number(ac.trimStart) || 0) + offsetInClip);
+        const playDur = Math.max(0.01, clipLen - offsetInClip);
+        src.start(audioBase + delay, bufOffset, playDur);
+        scheduledSources.push(src);
       }
 
       const isWebSpeech = document.getElementById('ttsProvider').value === 'webspeech' && !destNode;
@@ -1558,29 +1824,595 @@
       });
     }
 
+    // ===== Multi-Track Timeline (CapCut / Canva style) =====
+    function updateMtSelectedControls() {
+      const ctrl = document.getElementById('mtSelectedAudioCtrl');
+      const volInput = document.getElementById('mtAudioVol');
+      const volLabel = document.getElementById('mtAudioVolLabel');
+      if (!ctrl) return;
+      if (state.selectedClip && state.selectedClip.type === 'audio') {
+        const ac = state.audioClips.find(a => a.id === state.selectedClip.id);
+        if (ac) {
+          ctrl.style.display = 'flex';
+          const v = ac.volume ?? 0.8;
+          volInput.value = v;
+          volLabel.textContent = `${Math.round(v * 100)}%`;
+          return;
+        }
+      }
+      ctrl.style.display = 'none';
+    }
+
+    function addAudioClipFromFile(blob, savedMeta = null) {
+      return new Promise(async resolve => {
+        try {
+          const raw = blob instanceof ArrayBuffer ? blob.slice(0) : await blob.arrayBuffer();
+          const ctxAudio = getAudioCtx();
+          const buffer = await ctxAudio.decodeAudioData(raw.slice(0));
+          const clip = {
+            id: savedMeta?.id || crypto.randomUUID(),
+            name: savedMeta?.name || blob.name || `音素材${state.audioClips.length + 1}`,
+            raw,
+            buffer,
+            duration: buffer.duration,
+            startTime: savedMeta?.startTime ?? Math.max(0, state.currentTime || 0),
+            trimStart: savedMeta?.trimStart ?? 0,
+            trimEnd: Number.isFinite(savedMeta?.trimEnd) ? Math.min(savedMeta.trimEnd, buffer.duration) : buffer.duration,
+            volume: savedMeta?.volume ?? 0.8
+          };
+          state.audioClips.push(clip);
+          state.selectedClip = { type: 'audio', id: clip.id };
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+          resolve(clip);
+        } catch (err) {
+          console.error(err);
+          showToast('音声ファイルの読み込みに失敗しました');
+          resolve(null);
+        }
+      });
+    }
+
+    function splitSelectedClipAtPlayhead() {
+      const t = state.currentTime;
+      const sel = state.selectedClip;
+      if (!sel) {
+        showToast('分割したい動画または音素材クリップをタイムラインで選択してください');
+        return;
+      }
+      if (sel.type === 'video') {
+        let acc = 0;
+        const idx = state.bgClips.findIndex(c => c.id === sel.id);
+        if (idx === -1) return;
+        for (let i = 0; i < idx; i++) acc += getBgClipLen(state.bgClips[i]);
+        const c = state.bgClips[idx];
+        const len = getBgClipLen(c);
+        const offset = t - acc;
+        if (offset <= 0.15 || offset >= len - 0.15) {
+          showToast('再生ヘッドをクリップの内側に合わせてから分割してください');
+          return;
+        }
+        const origTrimStart = Number(c.trimStart) || 0;
+        const origTrimEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
+        const splitPoint = origTrimStart + offset;
+        c.trimEnd = splitPoint;
+
+        const vid2 = document.createElement('video');
+        vid2.src = URL.createObjectURL(c.blob);
+        vid2.loop = false;
+        vid2.playsInline = true;
+        vid2.muted = state.bgVideoMuted;
+        const c2 = {
+          id: crypto.randomUUID(),
+          name: `${c.name} (2)`,
+          blob: c.blob,
+          video: vid2,
+          duration: c.duration,
+          trimStart: splitPoint,
+          trimEnd: origTrimEnd
+        };
+        vid2.onseeked = () => { if (!state.isPlaying) renderFrame(state.currentTime); };
+        vid2.load();
+        state.bgClips.splice(idx + 1, 0, c2);
+        state.selectedClip = { type: 'video', id: c2.id };
+        renderBgClips();
+        updateBgVideoInfo();
+        renderMultiTrackTimeline();
+        renderFrame(state.currentTime);
+        scheduleSaveMedia();
+        showToast('動画クリップを分割しました');
+      } else if (sel.type === 'audio') {
+        const idx = state.audioClips.findIndex(a => a.id === sel.id);
+        if (idx === -1) return;
+        const ac = state.audioClips[idx];
+        const len = getAudioClipLen(ac);
+        const clipStart = Number(ac.startTime) || 0;
+        const offset = t - clipStart;
+        if (offset <= 0.15 || offset >= len - 0.15) {
+          showToast('再生ヘッドを音素材の内側に合わせてから分割してください');
+          return;
+        }
+        const origTrimStart = Number(ac.trimStart) || 0;
+        const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
+        const splitPoint = origTrimStart + offset;
+        ac.trimEnd = splitPoint;
+        const ac2 = {
+          id: crypto.randomUUID(),
+          name: `${ac.name} (2)`,
+          raw: ac.raw.slice(0),
+          buffer: ac.buffer,
+          duration: ac.duration,
+          startTime: clipStart + offset,
+          trimStart: splitPoint,
+          trimEnd: origTrimEnd,
+          volume: ac.volume ?? 0.8
+        };
+        state.audioClips.splice(idx + 1, 0, ac2);
+        state.selectedClip = { type: 'audio', id: ac2.id };
+        renderMultiTrackTimeline();
+        scheduleSaveMedia();
+        showToast('音素材クリップを分割しました');
+      } else {
+        showToast('セリフの分割は下の台本リストから行を追加してください');
+      }
+    }
+
+    function deleteSelectedClip() {
+      const sel = state.selectedClip;
+      if (!sel) {
+        showToast('削除したいクリップをタイムラインで選択してください');
+        return;
+      }
+      if (sel.type === 'video') {
+        const idx = state.bgClips.findIndex(c => c.id === sel.id);
+        if (idx !== -1) {
+          const [removed] = state.bgClips.splice(idx, 1);
+          if (removed?.video) {
+            removed.video.pause();
+            URL.revokeObjectURL(removed.video.src);
+          }
+          state.selectedClip = null;
+          renderBgClips();
+          updateBgVideoInfo();
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+          showToast('動画クリップを削除しました');
+        }
+      } else if (sel.type === 'audio') {
+        const idx = state.audioClips.findIndex(a => a.id === sel.id);
+        if (idx !== -1) {
+          state.audioClips.splice(idx, 1);
+          state.selectedClip = null;
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+          showToast('音素材クリップを削除しました');
+        }
+      } else if (sel.type === 'line') {
+        if (state.lines.length <= 1) {
+          showToast('セリフは最低1行必要です');
+          return;
+        }
+        state.lines = state.lines.filter(l => l.id !== sel.id);
+        state.selectedClip = null;
+        renderScript();
+        renderFrame(state.currentTime);
+        scheduleSaveProject();
+        scheduleSaveMedia();
+        showToast('セリフを削除しました');
+      }
+    }
+
+    function renderMultiTrackTimeline() {
+      if (!mtRulerEl || !mtTrackVideoEl || !mtTrackScriptEl || !mtTrackAudioEl) return;
+      const px = state.pxPerSec || 50;
+      const { items, total } = computeTimeline();
+      const bgTotal = getTotalBgClipsDuration();
+      const maxDur = Math.max(10, total + 3, bgTotal + 3);
+      const canvasW = Math.max(mtScrollEl.clientWidth || 600, Math.ceil(maxDur * px));
+      mtCanvasEl.style.width = `${canvasW}px`;
+
+      // Ruler ticks
+      mtRulerEl.innerHTML = '';
+      const stepSec = px >= 80 ? 1 : (px >= 40 ? 2 : 5);
+      for (let s = 0; s <= maxDur; s += stepSec) {
+        const tick = document.createElement('div');
+        tick.className = 'mt-tick';
+        tick.style.left = `${s * px}px`;
+        tick.textContent = `${s}s`;
+        mtRulerEl.appendChild(tick);
+      }
+
+      // Playhead
+      if (mtPlayheadEl) {
+        mtPlayheadEl.style.left = `${Math.max(0, state.currentTime) * px}px`;
+      }
+
+      // 1. Video Track
+      mtTrackVideoEl.innerHTML = '';
+      let vAcc = 0;
+      state.bgClips.forEach((c, idx) => {
+        const len = getBgClipLen(c);
+        const clipEl = document.createElement('div');
+        const isSel = state.selectedClip?.type === 'video' && state.selectedClip?.id === c.id;
+        clipEl.className = 'mt-clip type-video' + (isSel ? ' selected' : '');
+        clipEl.style.left = `${vAcc * px}px`;
+        clipEl.style.width = `${Math.max(20, len * px)}px`;
+        clipEl.title = `${c.name} (${len.toFixed(1)}秒) - ドラッグで入替 / 左右端でトリミング`;
+        clipEl.innerHTML = `
+          <div class="mt-trim-handle left"></div>
+          <span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none;">🎬 ${idx + 1}. ${c.name} (${len.toFixed(1)}s)</span>
+          <div class="mt-trim-handle right"></div>
+        `;
+
+        const leftH = clipEl.querySelector('.mt-trim-handle.left');
+        const rightH = clipEl.querySelector('.mt-trim-handle.right');
+
+        leftH.onpointerdown = e => {
+          e.stopPropagation();
+          state.selectedClip = { type: 'video', id: c.id };
+          const startX = e.clientX;
+          const origStart = Number(c.trimStart) || 0;
+          const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            c.trimStart = Math.max(0, Math.min(origEnd - 0.2, origStart + dt));
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            renderBgClips();
+            updateBgVideoInfo();
+            scheduleSaveMedia();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        rightH.onpointerdown = e => {
+          e.stopPropagation();
+          state.selectedClip = { type: 'video', id: c.id };
+          const startX = e.clientX;
+          const origStart = Number(c.trimStart) || 0;
+          const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            c.trimEnd = Math.max(origStart + 0.2, Math.min(c.duration || origEnd, origEnd + dt));
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            renderBgClips();
+            updateBgVideoInfo();
+            scheduleSaveMedia();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        clipEl.onpointerdown = e => {
+          if (e.target.classList.contains('mt-trim-handle')) return;
+          e.stopPropagation();
+          state.selectedClip = { type: 'video', id: c.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          let moved = false;
+          const onMove = ev => {
+            const dx = ev.clientX - startX;
+            if (Math.abs(dx) > 6) moved = true;
+            if (!moved) return;
+            clipEl.style.opacity = '0.75';
+            clipEl.style.zIndex = '5';
+            const scrollRect = mtScrollEl.getBoundingClientRect();
+            const pointerTime = Math.max(0, (ev.clientX - scrollRect.left + mtScrollEl.scrollLeft) / px);
+            let curAcc = 0;
+            let targetIdx = state.bgClips.length - 1;
+            for (let j = 0; j < state.bgClips.length; j++) {
+              const l = getBgClipLen(state.bgClips[j]);
+              if (pointerTime < curAcc + l / 2) {
+                targetIdx = j;
+                break;
+              }
+              curAcc += l;
+            }
+            const curIdx = state.bgClips.findIndex(x => x.id === c.id);
+            if (curIdx !== -1 && targetIdx !== curIdx) {
+              const [item] = state.bgClips.splice(curIdx, 1);
+              state.bgClips.splice(targetIdx, 0, item);
+              renderMultiTrackTimeline();
+            }
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            clipEl.style.opacity = '';
+            clipEl.style.zIndex = '';
+            if (moved) {
+              renderBgClips();
+              updateBgVideoInfo();
+              renderFrame(state.currentTime);
+              scheduleSaveMedia();
+            } else {
+              renderMultiTrackTimeline();
+            }
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        mtTrackVideoEl.appendChild(clipEl);
+        vAcc += len;
+      });
+
+      // 2. Script Track
+      mtTrackScriptEl.innerHTML = '';
+      items.forEach((it, idx) => {
+        const line = it.line;
+        const char = state.characters.find(c => c.id === line.charId) || state.characters[0];
+        const isSel = (state.selectedClip?.type === 'line' && state.selectedClip?.id === line.id) || state.activeLineId === line.id;
+        const clipEl = document.createElement('div');
+        clipEl.className = 'mt-clip' + (isSel ? ' selected' : '');
+        clipEl.style.left = `${it.start * px}px`;
+        clipEl.style.width = `${Math.max(22, it.dur * px)}px`;
+        clipEl.style.background = char ? `${char.color}33` : '#334155';
+        clipEl.style.borderColor = char ? char.color : '#64748b';
+        clipEl.textContent = `${idx + 1}. ${line.text}`;
+        clipEl.title = `${idx + 1}. ${line.text} (クリックで頭出し / ドラッグで順番入替)`;
+
+        clipEl.onpointerdown = e => {
+          e.stopPropagation();
+          state.activeLineId = line.id;
+          state.selectedClip = { type: 'line', id: line.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          let moved = false;
+          const onMove = ev => {
+            const dx = ev.clientX - startX;
+            if (Math.abs(dx) > 8) moved = true;
+            if (!moved) return;
+            const scrollRect = mtScrollEl.getBoundingClientRect();
+            const pointerTime = Math.max(0, (ev.clientX - scrollRect.left + mtScrollEl.scrollLeft) / px);
+            const curItems = computeTimeline().items;
+            let targetIdx = curItems.length - 1;
+            for (let j = 0; j < curItems.length; j++) {
+              const mid = curItems[j].start + curItems[j].dur / 2;
+              if (pointerTime < mid) {
+                targetIdx = j;
+                break;
+              }
+            }
+            const curIdx = state.lines.findIndex(l => l.id === line.id);
+            if (curIdx !== -1 && targetIdx !== curIdx) {
+              const [movedLine] = state.lines.splice(curIdx, 1);
+              state.lines.splice(targetIdx, 0, movedLine);
+              renderMultiTrackTimeline();
+            }
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            if (moved) {
+              renderScript();
+              renderFrame(state.currentTime);
+              scheduleSaveProject();
+              scheduleSaveMedia();
+            } else {
+              state.currentTime = it.start;
+              renderFrame(state.currentTime);
+              renderScript();
+            }
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        mtTrackScriptEl.appendChild(clipEl);
+      });
+
+      // 3. Audio / SE Track
+      mtTrackAudioEl.innerHTML = '';
+      if (state.bgmBuffer) {
+        const bgmBg = document.createElement('div');
+        bgmBg.className = 'mt-bgm-bg';
+        bgmBg.style.width = `${Math.max(120, total * px)}px`;
+        bgmBg.textContent = `🎵 全体BGM (ループ再生・音量 ${Math.round(state.bgmVolume * 100)}%)`;
+        mtTrackAudioEl.appendChild(bgmBg);
+      }
+
+      state.audioClips.forEach((ac, idx) => {
+        const len = getAudioClipLen(ac);
+        const startT = Math.max(0, Number(ac.startTime) || 0);
+        const isSel = state.selectedClip?.type === 'audio' && state.selectedClip?.id === ac.id;
+        const clipEl = document.createElement('div');
+        clipEl.className = 'mt-clip type-audio' + (isSel ? ' selected' : '');
+        clipEl.style.left = `${startT * px}px`;
+        clipEl.style.width = `${Math.max(20, len * px)}px`;
+        clipEl.title = `${ac.name} (${len.toFixed(1)}s) - ドラッグで位置移動 / 左右端でトリミング`;
+        clipEl.innerHTML = `
+          <div class="mt-trim-handle left"></div>
+          <span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none;">🔊 ${ac.name} (${len.toFixed(1)}s)</span>
+          <div class="mt-trim-handle right"></div>
+        `;
+
+        const leftH = clipEl.querySelector('.mt-trim-handle.left');
+        const rightH = clipEl.querySelector('.mt-trim-handle.right');
+
+        leftH.onpointerdown = e => {
+          e.stopPropagation();
+          state.selectedClip = { type: 'audio', id: ac.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          const origTrimStart = Number(ac.trimStart) || 0;
+          const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
+          const origStartTime = Number(ac.startTime) || 0;
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            const maxDt = origTrimEnd - origTrimStart - 0.15;
+            const minDt = Math.max(-origTrimStart, -origStartTime);
+            const clampedDt = Math.max(minDt, Math.min(maxDt, dt));
+            ac.trimStart = origTrimStart + clampedDt;
+            ac.startTime = Math.max(0, origStartTime + clampedDt);
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            scheduleSaveMedia();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        rightH.onpointerdown = e => {
+          e.stopPropagation();
+          state.selectedClip = { type: 'audio', id: ac.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          const origTrimStart = Number(ac.trimStart) || 0;
+          const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            ac.trimEnd = Math.max(origTrimStart + 0.15, Math.min(ac.duration || origTrimEnd, origTrimEnd + dt));
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            scheduleSaveMedia();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        clipEl.onpointerdown = e => {
+          if (e.target.classList.contains('mt-trim-handle')) return;
+          e.stopPropagation();
+          state.selectedClip = { type: 'audio', id: ac.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          const origStart = Number(ac.startTime) || 0;
+          let moved = false;
+          const snapTargets = [0, state.currentTime, ...items.map(it => it.start)];
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            if (Math.abs(ev.clientX - startX) > 3) moved = true;
+            let nextStart = Math.max(0, origStart + dt);
+            for (const st of snapTargets) {
+              if (Math.abs(nextStart - st) < 0.15) {
+                nextStart = st;
+                break;
+              }
+            }
+            ac.startTime = nextStart;
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            if (moved) {
+              scheduleSaveMedia();
+            } else {
+              renderMultiTrackTimeline();
+            }
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        mtTrackAudioEl.appendChild(clipEl);
+      });
+
+      updateMtSelectedControls();
+    }
+
+    // Multi-track toolbar & ruler interactions
+    (function initMultiTrackUI() {
+      document.querySelectorAll('.mt-tab').forEach(btn => {
+        btn.onclick = () => {
+          const mode = btn.dataset.mode;
+          state.timelineViewMode = mode;
+          document.querySelectorAll('.mt-tab').forEach(b => b.classList.toggle('active', b === btn));
+          timelinePaneEl.classList.remove('mode-split', 'mode-timeline', 'mode-script');
+          timelinePaneEl.classList.add(`mode-${mode}`);
+          if (mode !== 'script') renderMultiTrackTimeline();
+        };
+      });
+
+      document.getElementById('btnMtSplit').onclick = splitSelectedClipAtPlayhead;
+      document.getElementById('btnMtDelete').onclick = deleteSelectedClip;
+      document.getElementById('btnMtAddVideo').onclick = () => document.getElementById('bgVideoInput').click();
+      document.getElementById('btnMtAddAudio').onclick = () => document.getElementById('audioClipInput').click();
+      document.getElementById('audioClipInput').onchange = async e => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+        for (const f of files) {
+          await addAudioClipFromFile(f);
+        }
+        e.target.value = '';
+        scheduleSaveMedia();
+        showToast(`${files.length}本の音素材をタイムラインに追加しました`);
+      };
+
+      document.getElementById('mtZoom').oninput = e => {
+        state.pxPerSec = parseInt(e.target.value, 10) || 50;
+        renderMultiTrackTimeline();
+      };
+
+      document.getElementById('mtAudioVol').oninput = e => {
+        if (!state.selectedClip || state.selectedClip.type !== 'audio') return;
+        const ac = state.audioClips.find(a => a.id === state.selectedClip.id);
+        if (!ac) return;
+        ac.volume = parseFloat(e.target.value);
+        document.getElementById('mtAudioVolLabel').textContent = `${Math.round(ac.volume * 100)}%`;
+        if (ac._gainNode) ac._gainNode.gain.value = ac.volume;
+        scheduleSaveMedia();
+      };
+
+      const seekAtClientX = clientX => {
+        const rect = mtScrollEl.getBoundingClientRect();
+        const px = state.pxPerSec || 50;
+        const { total } = computeTimeline();
+        const maxT = Math.max(total, getTotalBgClipsDuration(), 0.5);
+        const t = Math.max(0, Math.min(maxT, (clientX - rect.left + mtScrollEl.scrollLeft) / px));
+        state.currentTime = t;
+        renderFrame(t);
+      };
+
+      const startScrub = e => {
+        if (state.isPlaying) stopPlayback();
+        seekAtClientX(e.clientX);
+        const onMove = ev => seekAtClientX(ev.clientX);
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      };
+
+      mtRulerEl.onpointerdown = startScrub;
+      document.getElementById('mtPlayheadKnob').onpointerdown = e => {
+        e.stopPropagation();
+        startScrub(e);
+      };
+    })();
+
     function renderScript() {
       const { items } = computeTimeline();
-      timelineBarEl.innerHTML = '';
       scriptListEl.innerHTML = '';
+      renderMultiTrackTimeline();
 
       items.forEach((it, idx) => {
         const line = it.line;
         const char = state.characters.find(c => c.id === line.charId) || state.characters[0];
-
-        // Timeline clip
-        const clip = document.createElement('div');
-        clip.className = 'tl-clip' + (state.activeLineId === line.id ? ' active' : '');
-        clip.style.width = `${Math.max(55, it.dur * 48)}px`;
-        clip.style.background = char ? `${char.color}33` : '#334155';
-        clip.style.borderColor = char ? char.color : '#64748b';
-        clip.textContent = `${idx + 1}. ${line.text}`;
-        clip.onclick = () => {
-          state.activeLineId = line.id;
-          state.currentTime = it.start;
-          renderFrame(state.currentTime);
-          renderScript();
-        };
-        timelineBarEl.appendChild(clip);
 
         // Script row
         const row = document.createElement('div');
@@ -1811,6 +2643,7 @@
         };
         listEl.appendChild(card);
       });
+      renderMultiTrackTimeline();
     }
 
     function addBgClipFromFile(blob, savedMeta = null) {
@@ -2271,6 +3104,15 @@
             trimEnd: Number.isFinite(c.trimEnd) ? c.trimEnd : null
           })),
           bgmRaw: state.bgmRaw || null,
+          audioClips: state.audioClips.map(ac => ({
+            id: ac.id,
+            name: ac.name,
+            raw: ac.raw,
+            startTime: ac.startTime,
+            trimStart: ac.trimStart,
+            trimEnd: Number.isFinite(ac.trimEnd) ? ac.trimEnd : null,
+            volume: ac.volume ?? 0.8
+          })),
           lineAudioMap
         };
         const tx = db.transaction('settings', 'readwrite');
@@ -2349,6 +3191,26 @@
               state.bgmBuffer = await offlineCtx.decodeAudioData(savedMedia.bgmRaw.slice(0));
             } catch {}
           }
+          if (Array.isArray(savedMedia.audioClips) && savedMedia.audioClips.length > 0) {
+            for (const acMeta of savedMedia.audioClips) {
+              if (acMeta && acMeta.raw) {
+                try {
+                  const buf = await offlineCtx.decodeAudioData(acMeta.raw.slice(0));
+                  state.audioClips.push({
+                    id: acMeta.id || crypto.randomUUID(),
+                    name: acMeta.name || '音素材',
+                    raw: acMeta.raw,
+                    buffer: buf,
+                    duration: buf.duration,
+                    startTime: acMeta.startTime ?? 0,
+                    trimStart: acMeta.trimStart ?? 0,
+                    trimEnd: Number.isFinite(acMeta.trimEnd) ? Math.min(acMeta.trimEnd, buf.duration) : buf.duration,
+                    volume: acMeta.volume ?? 0.8
+                  });
+                } catch {}
+              }
+            }
+          }
           if (savedMedia.lineAudioMap) {
             for (const line of state.lines) {
               const raw = savedMedia.lineAudioMap[line.id];
@@ -2423,6 +3285,8 @@
         }
       });
       state.bgClips = [];
+      state.audioClips = [];
+      state.selectedClip = null;
       state.bgVideoMuted = true;
       state.matchBgVideoDuration = false;
       state.bgmBuffer = null;
