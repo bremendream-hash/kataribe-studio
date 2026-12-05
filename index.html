@@ -129,6 +129,27 @@
     .workspace.focus-layout .preview-pane { grid-column: 1; grid-row: 1; border-bottom: none; }
     .workspace.focus-layout .timeline-pane { grid-column: 2; grid-row: 1; border-top: none; }
 
+    .workspace.focus-layout.focus-rl {
+      grid-template-columns: 1fr minmax(340px, 46%);
+      grid-template-rows: 1fr;
+    }
+    .workspace.focus-layout.focus-rl .timeline-pane { grid-column: 1; grid-row: 1; border-right: 1px solid var(--border); }
+    .workspace.focus-layout.focus-rl .preview-pane { grid-column: 2; grid-row: 1; border-right: none; }
+
+    .workspace.focus-layout.focus-tb {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(220px, 46%) 1fr;
+    }
+    .workspace.focus-layout.focus-tb .preview-pane { grid-column: 1; grid-row: 1; border-right: none; border-bottom: 1px solid var(--border); }
+    .workspace.focus-layout.focus-tb .timeline-pane { grid-column: 1; grid-row: 2; }
+
+    .workspace.focus-layout.focus-bt {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr minmax(220px, 46%);
+    }
+    .workspace.focus-layout.focus-bt .timeline-pane { grid-column: 1; grid-row: 1; border-bottom: 1px solid var(--border); }
+    .workspace.focus-layout.focus-bt .preview-pane { grid-column: 1; grid-row: 2; border-right: none; }
+
     .btn-pocket.active {
       border-color: var(--accent-2);
       background: rgba(56, 189, 248, 0.16);
@@ -535,20 +556,21 @@
       gap: 6px;
     }
     .workspace.focus-layout .script-row .row-idx { order: 1; width: 22px; }
-    .workspace.focus-layout .script-row .sel-char { order: 2; width: 120px; }
-    .workspace.focus-layout .script-row .gap-cell { order: 3; width: 76px; }
-    .workspace.focus-layout .script-row .audio-status { order: 4; margin-left: auto; }
-    .workspace.focus-layout .script-row .inp-text {
-      order: 5;
-      flex: 1 1 100%;
-      width: 100%;
-      min-height: 48px;
-    }
+    .workspace.focus-layout .script-row .sel-char { order: 2; width: 112px; }
+    .workspace.focus-layout .script-row .gap-cell { order: 3; width: 72px; }
     .workspace.focus-layout .script-row .row-actions {
+      order: 4;
+      margin-left: auto;
+      flex: 0 0 auto;
+      width: auto;
+      justify-content: flex-end;
+    }
+    .workspace.focus-layout .script-row .audio-status { order: 5; flex: 0 0 auto; }
+    .workspace.focus-layout .script-row .inp-text {
       order: 6;
       flex: 1 1 100%;
       width: 100%;
-      justify-content: flex-end;
+      min-height: 44px;
     }
     .gap-cell {
       display: flex;
@@ -689,7 +711,8 @@
     <div class="header-actions">
       <button class="btn btn-sm btn-pocket active" id="btnToggleLeft" title="キャラクター & 素材を開閉">🎭 キャラ・素材</button>
       <button class="btn btn-sm btn-pocket active" id="btnToggleRight" title="音声エンジン & テロップ設定を開閉">⚙️ 設定</button>
-      <button class="btn btn-sm" id="btnFocusLayout" title="両方閉じて左に動画・右に台本を並べる">📐 編集集中</button>
+      <button class="btn btn-sm" id="btnFocusLayout" title="両方閉じて動画とタイムラインだけを並べる">📐 編集集中</button>
+      <button class="btn btn-sm" id="btnFocusArrange" style="display:none;" title="編集集中モードの配置を切り替え（左動画/右動画/上動画/下動画）">⇄ 配置: 左動画</button>
       <select id="aspectSelect" style="width:auto;" title="動画サイズ">
         <option value="9:16" selected>📱 縦型 9:16 (1080×1920)</option>
         <option value="16:9">🖥️ 横型 16:9 (1920×1080)</option>
@@ -701,6 +724,7 @@
         <option value="1000000">🪶 超軽量 (1Mbps)</option>
       </select>
       <button class="btn btn-blue" id="btnExport">💾 動画を書き出し (MP4)</button>
+      <button class="btn btn-primary" id="btnExportFast" title="WebCodecs APIで高速・省メモリ書き出し（タブを裏にしても止まりません）">⚡ 高速書き出し (β)</button>
     </div>
   </header>
 
@@ -1664,6 +1688,246 @@
       startPlayback(dest, () => {
         setTimeout(() => recorder.stop(), 200);
       });
+    }
+
+    async function loadMp4Muxer() {
+      if (window.Mp4Muxer) return window.Mp4Muxer;
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js';
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('mp4-muxer の読み込みに失敗しました（ネット接続をご確認ください）'));
+        document.head.appendChild(s);
+      });
+      return window.Mp4Muxer;
+    }
+
+    async function exportVideoFast() {
+      const { items, total } = computeTimeline();
+      if (total <= 0) return showToast('セリフがありません');
+      if (state.isExporting) return;
+      if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof VideoFrame === 'undefined' || typeof AudioData === 'undefined') {
+        return showToast('お使いのブラウザは WebCodecs API（高速書き出し）に対応していません');
+      }
+
+      const btn = document.getElementById('btnExportFast');
+      const btnNormal = document.getElementById('btnExport');
+      state.isExporting = true;
+      btn.disabled = true;
+      btnNormal.disabled = true;
+      btn.textContent = '⚡ 準備中...';
+
+      try {
+        stopPlayback();
+        const Mp4Muxer = await loadMp4Muxer();
+        const fps = 30;
+        const bitrate = parseInt(document.getElementById('exportBitrate').value || '2000000', 10);
+        const W = canvas.width - (canvas.width % 2);
+        const H = canvas.height - (canvas.height % 2);
+
+        // Pick supported H.264 codec
+        const candidateCodecs = ['avc1.4d002a', 'avc1.64002a', 'avc1.42001f', 'avc1.42E01E'];
+        let videoCodec = null;
+        for (const c of candidateCodecs) {
+          const sup = await VideoEncoder.isConfigSupported({
+            codec: c,
+            width: W,
+            height: H,
+            bitrate,
+            framerate: fps
+          });
+          if (sup.supported) { videoCodec = c; break; }
+        }
+        if (!videoCodec) {
+          throw new Error('この解像度での H.264 エンコードにブラウザが対応していません');
+        }
+
+        const sampleRate = 48000;
+        const numChannels = 2;
+        const totalSamples = Math.max(1, Math.ceil(total * sampleRate));
+        const offlineCtx = new OfflineAudioContext(numChannels, totalSamples, sampleRate);
+
+        const scheduleOfflineFade = (gainParam, segStart, segEnd, targetVol, fadeInSec, fadeOutSec) => {
+          const len = Math.max(0.01, segEnd - segStart);
+          const fi = Math.max(0, Math.min(Number(fadeInSec) || 0, len / 2));
+          const fo = Math.max(0, Math.min(Number(fadeOutSec) || 0, len / 2));
+          if (fi <= 0 && fo <= 0) {
+            gainParam.setValueAtTime(targetVol, Math.max(0, segStart));
+            return;
+          }
+          if (fi > 0) {
+            gainParam.setValueAtTime(0, segStart);
+            gainParam.linearRampToValueAtTime(targetVol, segStart + fi);
+          } else {
+            gainParam.setValueAtTime(targetVol, segStart);
+          }
+          if (fo > 0) {
+            gainParam.setValueAtTime(targetVol, Math.max(segStart + fi, segEnd - fo));
+            gainParam.linearRampToValueAtTime(0.0001, segEnd);
+          }
+        };
+
+        // Mix line voices
+        const voiceGain = offlineCtx.createGain();
+        voiceGain.gain.value = state.voiceVolume;
+        voiceGain.connect(offlineCtx.destination);
+        for (const it of items) {
+          if (it.line.audioBuffer) {
+            const src = offlineCtx.createBufferSource();
+            src.buffer = it.line.audioBuffer;
+            src.connect(voiceGain);
+            src.start(it.start);
+          }
+        }
+
+        // Mix BGM
+        if (state.bgmBuffer) {
+          const bgmSrc = offlineCtx.createBufferSource();
+          bgmSrc.buffer = state.bgmBuffer;
+          bgmSrc.loop = true;
+          const gain = offlineCtx.createGain();
+          scheduleOfflineFade(gain.gain, 0, total, state.bgmVolume, state.bgmFadeIn, state.bgmFadeOut);
+          bgmSrc.connect(gain);
+          gain.connect(offlineCtx.destination);
+          bgmSrc.start(0, 0, total);
+        }
+
+        // Mix timeline audioClips
+        for (const ac of state.audioClips) {
+          if (!ac.buffer) continue;
+          const clipLen = getAudioClipLen(ac);
+          const clipStart = Math.max(0, Number(ac.startTime) || 0);
+          const clipEnd = clipStart + clipLen;
+          const src = offlineCtx.createBufferSource();
+          src.buffer = ac.buffer;
+          const gain = offlineCtx.createGain();
+          scheduleOfflineFade(gain.gain, clipStart, clipEnd, ac.volume ?? 0.8, ac.fadeIn ?? 0, ac.fadeOut ?? 0);
+          src.connect(gain);
+          gain.connect(offlineCtx.destination);
+          src.start(clipStart, Math.max(0, Number(ac.trimStart) || 0), clipLen);
+        }
+
+        btn.textContent = '⚡ 音声処理中...';
+        const renderedAudio = await offlineCtx.startRendering();
+
+        const muxer = new Mp4Muxer.Muxer({
+          target: new Mp4Muxer.ArrayBufferTarget(),
+          video: { codec: 'avc', width: W, height: H },
+          audio: { codec: 'aac', numberOfChannels: numChannels, sampleRate },
+          fastStart: 'in-memory'
+        });
+
+        let encoderErr = null;
+        const videoEncoder = new VideoEncoder({
+          output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+          error: e => { encoderErr = e; }
+        });
+        videoEncoder.configure({
+          codec: videoCodec,
+          width: W,
+          height: H,
+          bitrate,
+          framerate: fps
+        });
+
+        const audioEncoder = new AudioEncoder({
+          output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+          error: e => { encoderErr = e; }
+        });
+        audioEncoder.configure({
+          codec: 'mp4a.40.2',
+          numberOfChannels: numChannels,
+          sampleRate,
+          bitrate: 128000
+        });
+
+        // Encode audio in 1024-sample chunks (planar f32)
+        const ch0 = renderedAudio.getChannelData(0);
+        const ch1 = numChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
+        const chunkFrames = 1024;
+        for (let offset = 0; offset < renderedAudio.length; offset += chunkFrames) {
+          if (encoderErr) throw encoderErr;
+          const len = Math.min(chunkFrames, renderedAudio.length - offset);
+          const planar = new Float32Array(len * numChannels);
+          planar.set(ch0.subarray(offset, offset + len), 0);
+          planar.set(ch1.subarray(offset, offset + len), len);
+          const audioData = new AudioData({
+            format: 'f32-planar',
+            sampleRate,
+            numberOfFrames: len,
+            numberOfChannels: numChannels,
+            timestamp: Math.round((offset / sampleRate) * 1_000_000),
+            data: planar
+          });
+          audioEncoder.encode(audioData);
+          audioData.close();
+        }
+
+        const seekVideoForFrame = (vid, targetT) => new Promise(resolve => {
+          if (!vid || Math.abs(vid.currentTime - targetT) <= 0.02) return resolve();
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            vid.removeEventListener('seeked', finish);
+            resolve();
+          };
+          vid.addEventListener('seeked', finish, { once: true });
+          setTimeout(finish, 250);
+          try { vid.currentTime = targetT; } catch { finish(); }
+        });
+
+        const totalFrames = Math.max(1, Math.ceil(total * fps));
+        const frameDurUs = Math.round(1_000_000 / fps);
+        for (let i = 0; i < totalFrames; i++) {
+          if (encoderErr) throw encoderErr;
+          const t = i / fps;
+          const activeBg = getActiveBgClipAt(t);
+          if (activeBg && activeBg.clip.video) {
+            await seekVideoForFrame(activeBg.clip.video, activeBg.videoTime);
+          }
+          renderFrame(t);
+
+          const frame = new VideoFrame(canvas, {
+            timestamp: Math.round(t * 1_000_000),
+            duration: frameDurUs
+          });
+          videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+          frame.close();
+
+          if (i % 6 === 0) {
+            const pct = Math.min(99, Math.round((i / totalFrames) * 100));
+            btn.textContent = `⚡ 書き出し ${pct}%`;
+            while (videoEncoder.encodeQueueSize > 8) {
+              await new Promise(r => setTimeout(r, 10));
+            }
+            await new Promise(r => setTimeout(r, 0));
+          }
+        }
+
+        btn.textContent = '⚡ 仕上げ中...';
+        await videoEncoder.flush();
+        await audioEncoder.flush();
+        muxer.finalize();
+
+        const { buffer } = muxer.target;
+        const blob = new Blob([buffer], { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kataribe_fast_${Date.now()}.mp4`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('⚡ WebCodecs 高速書き出し（MP4）が完了しました！');
+      } catch (err) {
+        console.error(err);
+        showToast(`高速書き出しに失敗: ${err.message || err}`);
+      } finally {
+        state.isExporting = false;
+        btn.disabled = false;
+        btnNormal.disabled = false;
+        btn.textContent = '⚡ 高速書き出し (β)';
+      }
     }
 
     // ===== TTS Generation =====
@@ -3719,27 +3983,42 @@
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
 
-    // ===== Pocket Panels & Focus 2-Column Layout =====
+    // ===== Pocket Panels & Focus Layout =====
     let showLeftPane = true;
     let showRightPane = true;
+    let focusArrangeIdx = 0;
+    const focusArranges = [
+      { cls: 'focus-lr', label: '⇄ 配置: 左動画' },
+      { cls: 'focus-rl', label: '⇄ 配置: 右動画' },
+      { cls: 'focus-tb', label: '⇅ 配置: 上動画' },
+      { cls: 'focus-bt', label: '⇅ 配置: 下動画' }
+    ];
     const workspaceEl = document.getElementById('workspace');
     const btnToggleLeft = document.getElementById('btnToggleLeft');
     const btnToggleRight = document.getElementById('btnToggleRight');
     const btnFocusLayout = document.getElementById('btnFocusLayout');
+    const btnFocusArrange = document.getElementById('btnFocusArrange');
 
     function updateWorkspaceLayout() {
-      workspaceEl.classList.remove('hide-left', 'hide-right', 'focus-layout');
-      if (!showLeftPane && !showRightPane) {
-        workspaceEl.classList.add('focus-layout');
-      } else if (!showLeftPane) {
-        workspaceEl.classList.add('hide-left');
-      } else if (!showRightPane) {
-        workspaceEl.classList.add('hide-right');
+      workspaceEl.classList.remove('hide-left', 'hide-right', 'focus-layout', 'focus-lr', 'focus-rl', 'focus-tb', 'focus-bt');
+      const isFocus = !showLeftPane && !showRightPane;
+      if (isFocus) {
+        const arr = focusArranges[focusArrangeIdx % focusArranges.length];
+        workspaceEl.classList.add('focus-layout', arr.cls);
+        btnFocusArrange.style.display = 'inline-flex';
+        btnFocusArrange.textContent = arr.label;
+      } else {
+        btnFocusArrange.style.display = 'none';
+        if (!showLeftPane) {
+          workspaceEl.classList.add('hide-left');
+        } else if (!showRightPane) {
+          workspaceEl.classList.add('hide-right');
+        }
       }
       btnToggleLeft.classList.toggle('active', showLeftPane);
       btnToggleRight.classList.toggle('active', showRightPane);
-      btnFocusLayout.classList.toggle('active', !showLeftPane && !showRightPane);
-      btnFocusLayout.textContent = (!showLeftPane && !showRightPane) ? '📐 通常表示に戻す' : '📐 編集集中';
+      btnFocusLayout.classList.toggle('active', isFocus);
+      btnFocusLayout.textContent = isFocus ? '📐 通常表示に戻す' : '📐 編集集中';
     }
 
     btnToggleLeft.onclick = () => { showLeftPane = !showLeftPane; updateWorkspaceLayout(); };
@@ -3756,6 +4035,11 @@
       }
       updateWorkspaceLayout();
     };
+    btnFocusArrange.onclick = () => {
+      focusArrangeIdx = (focusArrangeIdx + 1) % focusArranges.length;
+      updateWorkspaceLayout();
+    };
+    document.getElementById('btnExportFast').onclick = exportVideoFast;
 
     // Init
     renderCharacters();
