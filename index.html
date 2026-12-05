@@ -1392,6 +1392,28 @@
       if (mtPlayheadEl) {
         mtPlayheadEl.style.left = `${Math.max(0, timeSec) * state.pxPerSec}px`;
       }
+
+      // Sync script list highlight & scroll with playhead
+      const curActiveId = activeItem ? activeItem.line.id : null;
+      if (curActiveId && curActiveId !== state._lastFollowedLineId) {
+        state._lastFollowedLineId = curActiveId;
+        state.activeLineId = curActiveId;
+        if (scriptListEl) {
+          let targetRow = null;
+          scriptListEl.querySelectorAll('.script-row').forEach(r => {
+            const match = r.dataset.lineId === curActiveId;
+            r.classList.toggle('active', match);
+            if (match) targetRow = r;
+          });
+          const ae = document.activeElement;
+          const isEditingScript = ae && scriptListEl.contains(ae) && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
+          if (targetRow && !isEditingScript && !state.isExporting) {
+            targetRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+        }
+      } else if (!curActiveId && state._lastFollowedLineId) {
+        state._lastFollowedLineId = null;
+      }
     }
 
     // ===== Playback Engine =====
@@ -2991,6 +3013,7 @@
         // Script row
         const row = document.createElement('div');
         row.className = 'script-row' + (state.activeLineId === line.id ? ' active' : '');
+        row.dataset.lineId = line.id;
 
         const charOpts = state.characters.map(c =>
           `<option value="${c.id}" ${c.id === line.charId ? 'selected' : ''}>${c.name}</option>`
@@ -3933,7 +3956,14 @@
       };
     };
 
+    let canvasDownX = 0;
+    let canvasDownY = 0;
+    let canvasMoved = false;
+
     canvas.addEventListener('pointerdown', e => {
+      canvasDownX = e.clientX;
+      canvasDownY = e.clientY;
+      canvasMoved = false;
       const { nx, ny } = getCanvasNormPos(e);
       const { items } = computeTimeline();
       const activeItem = items.find(it => state.currentTime >= it.start && state.currentTime <= it.end);
@@ -3955,7 +3985,7 @@
           dragOffsetY = c.y - ny;
         }
       }
-      if (best) {
+      if (best && !state.isPlaying) {
         draggingChar = best;
         canvas.style.cursor = 'grabbing';
         canvas.setPointerCapture(e.pointerId);
@@ -3963,7 +3993,10 @@
     });
 
     canvas.addEventListener('pointermove', e => {
-      if (!draggingChar) return;
+      if (Math.hypot(e.clientX - canvasDownX, e.clientY - canvasDownY) > 5) {
+        canvasMoved = true;
+      }
+      if (!draggingChar || !canvasMoved) return;
       const { nx, ny } = getCanvasNormPos(e);
       const isVerticalAuto = state.charDisplayMode === 'auto' && state.aspect === '9:16';
       if (!isVerticalAuto) {
@@ -3973,15 +4006,23 @@
       renderFrame(state.currentTime);
     });
 
-    const endDrag = () => {
-      if (!draggingChar) return;
-      draggingChar = null;
-      canvas.style.cursor = 'grab';
-      renderCharacters();
-      saveCharactersToDB();
+    const endDrag = (isCancel = false) => {
+      const wasMoved = canvasMoved;
+      if (draggingChar) {
+        draggingChar = null;
+        canvas.style.cursor = 'pointer';
+        if (wasMoved) {
+          renderCharacters();
+          saveCharactersToDB();
+        }
+      }
+      if (!isCancel && !wasMoved && !state.isExporting) {
+        if (state.isPlaying) stopPlayback();
+        else startPlayback();
+      }
     };
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerup', () => endDrag(false));
+    canvas.addEventListener('pointercancel', () => endDrag(true));
 
     // ===== Pocket Panels & Focus Layout =====
     let showLeftPane = true;
