@@ -302,6 +302,23 @@
       overflow-y: hidden;
       position: relative;
       background: #0d1016;
+      scrollbar-width: auto;
+      scrollbar-color: #4b556b #12151d;
+    }
+    .mt-scroll::-webkit-scrollbar {
+      height: 12px;
+    }
+    .mt-scroll::-webkit-scrollbar-track {
+      background: #12151d;
+      border-top: 1px solid var(--border);
+    }
+    .mt-scroll::-webkit-scrollbar-thumb {
+      background: #3d465c;
+      border-radius: 6px;
+      border: 2px solid #12151d;
+    }
+    .mt-scroll::-webkit-scrollbar-thumb:hover {
+      background: #5b6785;
     }
     .mt-canvas {
       position: relative;
@@ -336,6 +353,10 @@
       position: relative;
       display: flex;
       align-items: center;
+      cursor: grab;
+    }
+    .mt-track:active {
+      cursor: grabbing;
     }
     .mt-bgm-bg {
       position: absolute;
@@ -368,7 +389,7 @@
       text-overflow: ellipsis;
       cursor: grab;
       border: 1px solid rgba(255,255,255,0.22);
-      transition: box-shadow 0.1s;
+      transition: box-shadow 0.1s, transform 0.1s;
       box-sizing: border-box;
     }
     .mt-clip:active { cursor: grabbing; }
@@ -376,6 +397,49 @@
       outline: 2px solid #fff;
       z-index: 3;
       box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    .mt-clip.dragging-source {
+      opacity: 0.35;
+      border-style: dashed;
+    }
+    .mt-drag-ghost {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      border-radius: 6px;
+      padding: 4px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+      border: 2px solid #ffffff;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.75);
+      transform: scale(1.06) rotate(-1deg);
+      opacity: 0.95;
+      color: #fff;
+    }
+    .mt-drop-indicator {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      width: 3px;
+      background: #4ade80;
+      box-shadow: 0 0 10px #4ade80;
+      border-radius: 2px;
+      z-index: 20;
+      pointer-events: none;
+      transform: translateX(-1.5px);
+    }
+    .mt-fade-badge {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+      background: linear-gradient(to right, rgba(0,0,0,0.55), transparent);
+    }
+    .mt-fade-badge.out {
+      background: linear-gradient(to left, rgba(0,0,0,0.55), transparent);
     }
     .mt-clip.type-video {
       background: rgba(56, 189, 248, 0.25);
@@ -680,6 +744,12 @@
             <input type="range" id="bgmVolume" min="0" max="1" step="0.05" value="0.2" style="flex:1;" />
             <span class="hint" id="bgmVolLabel" style="min-width:36px;text-align:right;">20%</span>
           </div>
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;padding-left:76px;">
+            <span class="hint">FI(秒)</span>
+            <input type="number" id="bgmFadeIn" min="0" max="30" step="0.5" value="0" style="width:54px;padding:3px 5px;font-size:11px;" />
+            <span class="hint">FO(秒)</span>
+            <input type="number" id="bgmFadeOut" min="0" max="30" step="0.5" value="0" style="width:54px;padding:3px 5px;font-size:11px;" />
+          </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <span class="hint" style="min-width:68px;">背景動画音</span>
             <input type="range" id="bgVideoVolume" min="0" max="1" step="0.05" value="0.5" style="flex:1;" />
@@ -824,13 +894,19 @@
         <input type="file" id="audioClipInput" accept="audio/*" multiple style="display:none;" />
         <div id="mtSelectedAudioCtrl" class="mt-edit-only" style="display:none;align-items:center;gap:6px;margin-left:4px;font-size:11px;color:var(--muted);">
           <span>音量</span>
-          <input type="range" id="mtAudioVol" min="0" max="1.5" step="0.05" value="0.8" style="width:72px;" />
-          <span id="mtAudioVolLabel" style="min-width:32px;">80%</span>
+          <input type="range" id="mtAudioVol" min="0" max="1.5" step="0.05" value="0.8" style="width:64px;" />
+          <span id="mtAudioVolLabel" style="min-width:30px;">80%</span>
+          <span>FI</span>
+          <input type="number" id="mtAudioFadeIn" min="0" max="30" step="0.2" value="0" style="width:48px;padding:2px 4px;font-size:11px;" title="フェードイン(秒)" />
+          <span>FO</span>
+          <input type="number" id="mtAudioFadeOut" min="0" max="30" step="0.2" value="0" style="width:48px;padding:2px 4px;font-size:11px;" title="フェードアウト(秒)" />
         </div>
         <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
           <div class="mt-edit-only" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);">
-            <span>🔍</span>
-            <input type="range" id="mtZoom" min="20" max="120" step="5" value="50" style="width:72px;" title="タイムライン拡大・縮小" />
+            <button class="btn btn-sm" id="btnMtZoomOut" style="padding:2px 6px;" title="縮小">－</button>
+            <input type="range" id="mtZoom" min="5" max="250" step="5" value="50" style="width:96px;" title="タイムライン拡大・縮小" />
+            <button class="btn btn-sm" id="btnMtZoomIn" style="padding:2px 6px;" title="拡大">＋</button>
+            <span id="mtZoomLabel" style="min-width:38px;text-align:right;">100%</span>
           </div>
           <button class="btn btn-sm btn-primary" id="btnAddLine">＋ セリフを追加</button>
         </div>
@@ -875,6 +951,8 @@
       bgmRaw: null,
       voiceVolume: 1.0,
       bgmVolume: 0.2,
+      bgmFadeIn: 0,
+      bgmFadeOut: 0,
       bgVideoVolume: 0.5,
       subSize: 54,
       subPos: 'bottom',
@@ -1381,13 +1459,41 @@
         }
       }
 
+      function scheduleGainFade(gainParam, audioBaseT, playStartT, segStart, segEnd, targetVol, fadeInSec, fadeOutSec) {
+        const len = Math.max(0.01, segEnd - segStart);
+        const fi = Math.max(0, Math.min(Number(fadeInSec) || 0, len / 2));
+        const fo = Math.max(0, Math.min(Number(fadeOutSec) || 0, len / 2));
+        if (fi <= 0 && fo <= 0) {
+          gainParam.value = targetVol;
+          return;
+        }
+        const volAt = t => {
+          if (t < segStart || t > segEnd) return 0;
+          if (fi > 0 && t < segStart + fi) return targetVol * ((t - segStart) / fi);
+          if (fo > 0 && t > segEnd - fo) return targetVol * Math.max(0, (segEnd - t) / fo);
+          return targetVol;
+        };
+        const t0 = Math.max(playStartT, segStart);
+        gainParam.setValueAtTime(volAt(t0), audioBaseT + (t0 - playStartT));
+        if (fi > 0 && t0 < segStart + fi) {
+          gainParam.linearRampToValueAtTime(targetVol, audioBaseT + (segStart + fi - playStartT));
+        }
+        if (fo > 0 && segEnd > t0) {
+          const foStart = segEnd - fo;
+          if (foStart > t0) {
+            gainParam.setValueAtTime(targetVol, audioBaseT + (foStart - playStartT));
+          }
+          gainParam.linearRampToValueAtTime(0.0001, audioBaseT + (segEnd - playStartT));
+        }
+      }
+
       // Schedule BGM
       if (state.bgmBuffer) {
         const bgmSrc = ctxAudio.createBufferSource();
         bgmSrc.buffer = state.bgmBuffer;
         bgmSrc.loop = true;
         const gain = ctxAudio.createGain();
-        gain.gain.value = state.bgmVolume;
+        scheduleGainFade(gain.gain, audioBase, startAt, 0, total, state.bgmVolume, state.bgmFadeIn, state.bgmFadeOut);
         bgmSrc.connect(gain);
         gain.connect(ctxAudio.destination);
         if (destNode) gain.connect(destNode);
@@ -1407,7 +1513,7 @@
         const src = ctxAudio.createBufferSource();
         src.buffer = ac.buffer;
         const gain = ctxAudio.createGain();
-        gain.gain.value = ac.volume ?? 0.8;
+        scheduleGainFade(gain.gain, audioBase, startAt, clipStart, clipEnd, ac.volume ?? 0.8, ac.fadeIn ?? 0, ac.fadeOut ?? 0);
         src.connect(gain);
         gain.connect(ctxAudio.destination);
         if (destNode) gain.connect(destNode);
@@ -1829,6 +1935,8 @@
       const ctrl = document.getElementById('mtSelectedAudioCtrl');
       const volInput = document.getElementById('mtAudioVol');
       const volLabel = document.getElementById('mtAudioVolLabel');
+      const fiInput = document.getElementById('mtAudioFadeIn');
+      const foInput = document.getElementById('mtAudioFadeOut');
       if (!ctrl) return;
       if (state.selectedClip && state.selectedClip.type === 'audio') {
         const ac = state.audioClips.find(a => a.id === state.selectedClip.id);
@@ -1837,6 +1945,8 @@
           const v = ac.volume ?? 0.8;
           volInput.value = v;
           volLabel.textContent = `${Math.round(v * 100)}%`;
+          if (fiInput) fiInput.value = ac.fadeIn ?? 0;
+          if (foInput) foInput.value = ac.fadeOut ?? 0;
           return;
         }
       }
@@ -1858,7 +1968,9 @@
             startTime: savedMeta?.startTime ?? Math.max(0, state.currentTime || 0),
             trimStart: savedMeta?.trimStart ?? 0,
             trimEnd: Number.isFinite(savedMeta?.trimEnd) ? Math.min(savedMeta.trimEnd, buffer.duration) : buffer.duration,
-            volume: savedMeta?.volume ?? 0.8
+            volume: savedMeta?.volume ?? 0.8,
+            fadeIn: savedMeta?.fadeIn ?? 0,
+            fadeOut: savedMeta?.fadeOut ?? 0
           };
           state.audioClips.push(clip);
           state.selectedClip = { type: 'audio', id: clip.id };
@@ -1935,7 +2047,9 @@
         const origTrimStart = Number(ac.trimStart) || 0;
         const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
         const splitPoint = origTrimStart + offset;
+        const origFo = ac.fadeOut ?? 0;
         ac.trimEnd = splitPoint;
+        ac.fadeOut = 0;
         const ac2 = {
           id: crypto.randomUUID(),
           name: `${ac.name} (2)`,
@@ -1945,7 +2059,9 @@
           startTime: clipStart + offset,
           trimStart: splitPoint,
           trimEnd: origTrimEnd,
-          volume: ac.volume ?? 0.8
+          volume: ac.volume ?? 0.8,
+          fadeIn: 0,
+          fadeOut: origFo
         };
         state.audioClips.splice(idx + 1, 0, ac2);
         state.selectedClip = { type: 'audio', id: ac2.id };
@@ -2004,6 +2120,16 @@
       }
     }
 
+    function createDragGhost(text, bg, border) {
+      const g = document.createElement('div');
+      g.className = 'mt-drag-ghost';
+      g.textContent = text;
+      g.style.background = bg || 'rgba(56, 189, 248, 0.9)';
+      g.style.borderColor = border || '#ffffff';
+      document.body.appendChild(g);
+      return g;
+    }
+
     function renderMultiTrackTimeline() {
       if (!mtRulerEl || !mtTrackVideoEl || !mtTrackScriptEl || !mtTrackAudioEl) return;
       const px = state.pxPerSec || 50;
@@ -2013,14 +2139,19 @@
       const canvasW = Math.max(mtScrollEl.clientWidth || 600, Math.ceil(maxDur * px));
       mtCanvasEl.style.width = `${canvasW}px`;
 
-      // Ruler ticks
+      // Ruler ticks (auto-scaled for wide zoom range 5..250 px/s)
       mtRulerEl.innerHTML = '';
-      const stepSec = px >= 80 ? 1 : (px >= 40 ? 2 : 5);
+      let stepSec = 1;
+      if (px < 8) stepSec = 30;
+      else if (px < 16) stepSec = 15;
+      else if (px < 28) stepSec = 10;
+      else if (px < 50) stepSec = 5;
+      else if (px < 90) stepSec = 2;
       for (let s = 0; s <= maxDur; s += stepSec) {
         const tick = document.createElement('div');
         tick.className = 'mt-tick';
         tick.style.left = `${s * px}px`;
-        tick.textContent = `${s}s`;
+        tick.textContent = s >= 60 ? `${Math.floor(s/60)}m${s%60 ? (s%60)+'s' : ''}` : `${s}s`;
         mtRulerEl.appendChild(tick);
       }
 
@@ -2032,13 +2163,19 @@
       // 1. Video Track
       mtTrackVideoEl.innerHTML = '';
       let vAcc = 0;
+      const videoBoundaries = [0];
+      state.bgClips.forEach(c => {
+        vAcc += getBgClipLen(c);
+        videoBoundaries.push(vAcc);
+      });
+      vAcc = 0;
       state.bgClips.forEach((c, idx) => {
         const len = getBgClipLen(c);
         const clipEl = document.createElement('div');
         const isSel = state.selectedClip?.type === 'video' && state.selectedClip?.id === c.id;
         clipEl.className = 'mt-clip type-video' + (isSel ? ' selected' : '');
         clipEl.style.left = `${vAcc * px}px`;
-        clipEl.style.width = `${Math.max(20, len * px)}px`;
+        clipEl.style.width = `${Math.max(16, len * px)}px`;
         clipEl.title = `${c.name} (${len.toFixed(1)}秒) - ドラッグで入替 / 左右端でトリミング`;
         clipEl.innerHTML = `
           <div class="mt-trim-handle left"></div>
@@ -2101,38 +2238,57 @@
           state.selectedClip = { type: 'video', id: c.id };
           updateMtSelectedControls();
           const startX = e.clientX;
+          const startY = e.clientY;
           let moved = false;
+          let ghost = null;
+          let indicator = null;
+          let targetInsertIdx = idx;
+
           const onMove = ev => {
             const dx = ev.clientX - startX;
-            if (Math.abs(dx) > 6) moved = true;
+            const dy = ev.clientY - startY;
+            if (!moved && Math.hypot(dx, dy) > 6) {
+              moved = true;
+              clipEl.classList.add('dragging-source');
+              ghost = createDragGhost(`🎬 ${idx + 1}. ${c.name}`, 'rgba(14, 165, 233, 0.9)', '#7dd3fc');
+              indicator = document.createElement('div');
+              indicator.className = 'mt-drop-indicator';
+              mtTrackVideoEl.appendChild(indicator);
+            }
             if (!moved) return;
-            clipEl.style.opacity = '0.75';
-            clipEl.style.zIndex = '5';
+
+            ghost.style.left = `${ev.clientX + 12}px`;
+            ghost.style.top = `${ev.clientY - 16}px`;
+
             const scrollRect = mtScrollEl.getBoundingClientRect();
             const pointerTime = Math.max(0, (ev.clientX - scrollRect.left + mtScrollEl.scrollLeft) / px);
-            let curAcc = 0;
-            let targetIdx = state.bgClips.length - 1;
-            for (let j = 0; j < state.bgClips.length; j++) {
-              const l = getBgClipLen(state.bgClips[j]);
-              if (pointerTime < curAcc + l / 2) {
-                targetIdx = j;
-                break;
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            for (let b = 0; b < videoBoundaries.length; b++) {
+              const dist = Math.abs(pointerTime - videoBoundaries[b]);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = b;
               }
-              curAcc += l;
             }
-            const curIdx = state.bgClips.findIndex(x => x.id === c.id);
-            if (curIdx !== -1 && targetIdx !== curIdx) {
-              const [item] = state.bgClips.splice(curIdx, 1);
-              state.bgClips.splice(targetIdx, 0, item);
-              renderMultiTrackTimeline();
-            }
+            targetInsertIdx = bestIdx;
+            indicator.style.left = `${videoBoundaries[bestIdx] * px}px`;
           };
+
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
-            clipEl.style.opacity = '';
-            clipEl.style.zIndex = '';
+            if (ghost) ghost.remove();
+            if (indicator) indicator.remove();
+            clipEl.classList.remove('dragging-source');
             if (moved) {
+              const curIdx = state.bgClips.findIndex(x => x.id === c.id);
+              let insertAt = targetInsertIdx;
+              if (curIdx !== -1 && insertAt !== curIdx && insertAt !== curIdx + 1) {
+                const [item] = state.bgClips.splice(curIdx, 1);
+                if (insertAt > curIdx) insertAt--;
+                state.bgClips.splice(insertAt, 0, item);
+              }
               renderBgClips();
               updateBgVideoInfo();
               renderFrame(state.currentTime);
@@ -2151,6 +2307,9 @@
 
       // 2. Script Track
       mtTrackScriptEl.innerHTML = '';
+      const lineBoundaries = items.map(it => it.start);
+      lineBoundaries.push(items.length ? items[items.length - 1].end : 0);
+
       items.forEach((it, idx) => {
         const line = it.line;
         const char = state.characters.find(c => c.id === line.charId) || state.characters[0];
@@ -2158,7 +2317,7 @@
         const clipEl = document.createElement('div');
         clipEl.className = 'mt-clip' + (isSel ? ' selected' : '');
         clipEl.style.left = `${it.start * px}px`;
-        clipEl.style.width = `${Math.max(22, it.dur * px)}px`;
+        clipEl.style.width = `${Math.max(18, it.dur * px)}px`;
         clipEl.style.background = char ? `${char.color}33` : '#334155';
         clipEl.style.borderColor = char ? char.color : '#64748b';
         clipEl.textContent = `${idx + 1}. ${line.text}`;
@@ -2170,33 +2329,58 @@
           state.selectedClip = { type: 'line', id: line.id };
           updateMtSelectedControls();
           const startX = e.clientX;
+          const startY = e.clientY;
           let moved = false;
+          let ghost = null;
+          let indicator = null;
+          let targetInsertIdx = idx;
+
           const onMove = ev => {
             const dx = ev.clientX - startX;
-            if (Math.abs(dx) > 8) moved = true;
+            const dy = ev.clientY - startY;
+            if (!moved && Math.hypot(dx, dy) > 8) {
+              moved = true;
+              clipEl.classList.add('dragging-source');
+              const shortTxt = line.text.length > 16 ? line.text.slice(0, 16) + '…' : line.text;
+              ghost = createDragGhost(`💬 ${idx + 1}. ${shortTxt}`, char ? `${char.color}dd` : '#475569', char ? char.color : '#fff');
+              indicator = document.createElement('div');
+              indicator.className = 'mt-drop-indicator';
+              mtTrackScriptEl.appendChild(indicator);
+            }
             if (!moved) return;
+
+            ghost.style.left = `${ev.clientX + 12}px`;
+            ghost.style.top = `${ev.clientY - 16}px`;
+
             const scrollRect = mtScrollEl.getBoundingClientRect();
             const pointerTime = Math.max(0, (ev.clientX - scrollRect.left + mtScrollEl.scrollLeft) / px);
-            const curItems = computeTimeline().items;
-            let targetIdx = curItems.length - 1;
-            for (let j = 0; j < curItems.length; j++) {
-              const mid = curItems[j].start + curItems[j].dur / 2;
-              if (pointerTime < mid) {
-                targetIdx = j;
-                break;
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            for (let b = 0; b < lineBoundaries.length; b++) {
+              const dist = Math.abs(pointerTime - lineBoundaries[b]);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = b;
               }
             }
-            const curIdx = state.lines.findIndex(l => l.id === line.id);
-            if (curIdx !== -1 && targetIdx !== curIdx) {
-              const [movedLine] = state.lines.splice(curIdx, 1);
-              state.lines.splice(targetIdx, 0, movedLine);
-              renderMultiTrackTimeline();
-            }
+            targetInsertIdx = bestIdx;
+            indicator.style.left = `${lineBoundaries[bestIdx] * px}px`;
           };
+
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            if (ghost) ghost.remove();
+            if (indicator) indicator.remove();
+            clipEl.classList.remove('dragging-source');
             if (moved) {
+              const curIdx = state.lines.findIndex(l => l.id === line.id);
+              let insertAt = targetInsertIdx;
+              if (curIdx !== -1 && insertAt !== curIdx && insertAt !== curIdx + 1) {
+                const [movedLine] = state.lines.splice(curIdx, 1);
+                if (insertAt > curIdx) insertAt--;
+                state.lines.splice(insertAt, 0, movedLine);
+              }
               renderScript();
               renderFrame(state.currentTime);
               scheduleSaveProject();
@@ -2220,7 +2404,9 @@
         const bgmBg = document.createElement('div');
         bgmBg.className = 'mt-bgm-bg';
         bgmBg.style.width = `${Math.max(120, total * px)}px`;
-        bgmBg.textContent = `🎵 全体BGM (ループ再生・音量 ${Math.round(state.bgmVolume * 100)}%)`;
+        const fiTxt = state.bgmFadeIn > 0 ? ` FI:${state.bgmFadeIn}s` : '';
+        const foTxt = state.bgmFadeOut > 0 ? ` FO:${state.bgmFadeOut}s` : '';
+        bgmBg.textContent = `🎵 全体BGM (音量 ${Math.round(state.bgmVolume * 100)}%${fiTxt}${foTxt})`;
         mtTrackAudioEl.appendChild(bgmBg);
       }
 
@@ -2231,11 +2417,18 @@
         const clipEl = document.createElement('div');
         clipEl.className = 'mt-clip type-audio' + (isSel ? ' selected' : '');
         clipEl.style.left = `${startT * px}px`;
-        clipEl.style.width = `${Math.max(20, len * px)}px`;
+        clipEl.style.width = `${Math.max(16, len * px)}px`;
         clipEl.title = `${ac.name} (${len.toFixed(1)}s) - ドラッグで位置移動 / 左右端でトリミング`;
+
+        const fiW = Math.min((ac.fadeIn || 0) * px, (len * px) / 2);
+        const foW = Math.min((ac.fadeOut || 0) * px, (len * px) / 2);
+        const fiBadge = fiW > 2 ? `<div class="mt-fade-badge" style="left:0;width:${fiW}px;"></div>` : '';
+        const foBadge = foW > 2 ? `<div class="mt-fade-badge out" style="right:0;width:${foW}px;"></div>` : '';
+
         clipEl.innerHTML = `
+          ${fiBadge}${foBadge}
           <div class="mt-trim-handle left"></div>
-          <span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none;">🔊 ${ac.name} (${len.toFixed(1)}s)</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none;position:relative;z-index:1;">🔊 ${ac.name} (${len.toFixed(1)}s)</span>
           <div class="mt-trim-handle right"></div>
         `;
 
@@ -2299,10 +2492,16 @@
           const startX = e.clientX;
           const origStart = Number(ac.startTime) || 0;
           let moved = false;
+          let ghost = null;
           const snapTargets = [0, state.currentTime, ...items.map(it => it.start)];
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            if (Math.abs(ev.clientX - startX) > 3) moved = true;
+            if (!moved && Math.abs(ev.clientX - startX) > 4) {
+              moved = true;
+              clipEl.classList.add('dragging-source');
+              ghost = createDragGhost(`🔊 ${ac.name}`, 'rgba(147, 51, 234, 0.9)', '#d8b4fe');
+            }
+            if (!moved) return;
             let nextStart = Math.max(0, origStart + dt);
             for (const st of snapTargets) {
               if (Math.abs(nextStart - st) < 0.15) {
@@ -2311,12 +2510,17 @@
               }
             }
             ac.startTime = nextStart;
+            ghost.style.left = `${ev.clientX + 12}px`;
+            ghost.style.top = `${ev.clientY - 16}px`;
+            ghost.textContent = `🔊 ${ac.name} (${nextStart.toFixed(1)}s〜)`;
             renderMultiTrackTimeline();
             renderFrame(state.currentTime);
           };
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            if (ghost) ghost.remove();
+            clipEl.classList.remove('dragging-source');
             if (moved) {
               scheduleSaveMedia();
             } else {
@@ -2361,10 +2565,16 @@
         showToast(`${files.length}本の音素材をタイムラインに追加しました`);
       };
 
-      document.getElementById('mtZoom').oninput = e => {
-        state.pxPerSec = parseInt(e.target.value, 10) || 50;
+      const applyZoom = val => {
+        const clamped = Math.max(5, Math.min(250, val));
+        state.pxPerSec = clamped;
+        document.getElementById('mtZoom').value = clamped;
+        document.getElementById('mtZoomLabel').textContent = `${Math.round((clamped / 50) * 100)}%`;
         renderMultiTrackTimeline();
       };
+      document.getElementById('mtZoom').oninput = e => applyZoom(parseInt(e.target.value, 10) || 50);
+      document.getElementById('btnMtZoomOut').onclick = () => applyZoom((state.pxPerSec || 50) - 10);
+      document.getElementById('btnMtZoomIn').onclick = () => applyZoom((state.pxPerSec || 50) + 10);
 
       document.getElementById('mtAudioVol').oninput = e => {
         if (!state.selectedClip || state.selectedClip.type !== 'audio') return;
@@ -2375,6 +2585,48 @@
         if (ac._gainNode) ac._gainNode.gain.value = ac.volume;
         scheduleSaveMedia();
       };
+      document.getElementById('mtAudioFadeIn').oninput = e => {
+        if (!state.selectedClip || state.selectedClip.type !== 'audio') return;
+        const ac = state.audioClips.find(a => a.id === state.selectedClip.id);
+        if (!ac) return;
+        ac.fadeIn = Math.max(0, parseFloat(e.target.value) || 0);
+        renderMultiTrackTimeline();
+        scheduleSaveMedia();
+      };
+      document.getElementById('mtAudioFadeOut').oninput = e => {
+        if (!state.selectedClip || state.selectedClip.type !== 'audio') return;
+        const ac = state.audioClips.find(a => a.id === state.selectedClip.id);
+        if (!ac) return;
+        ac.fadeOut = Math.max(0, parseFloat(e.target.value) || 0);
+        renderMultiTrackTimeline();
+        scheduleSaveMedia();
+      };
+
+      // Pan timeline horizontally by dragging empty track area
+      [mtTrackVideoEl, mtTrackScriptEl, mtTrackAudioEl].forEach(trackEl => {
+        trackEl.onpointerdown = e => {
+          if (e.target !== trackEl) return;
+          const startX = e.clientX;
+          const startScroll = mtScrollEl.scrollLeft;
+          const onMove = ev => {
+            mtScrollEl.scrollLeft = startScroll - (ev.clientX - startX);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+      });
+
+      // Mouse wheel horizontal scroll on timeline
+      mtScrollEl.addEventListener('wheel', e => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          mtScrollEl.scrollLeft += e.deltaY;
+        }
+      }, { passive: false });
 
       const seekAtClientX = clientX => {
         const rect = mtScrollEl.getBoundingClientRect();
@@ -2761,6 +3013,17 @@
       state.bgmVolume = parseFloat(e.target.value);
       document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
       if (state._bgmGainNode) state._bgmGainNode.gain.value = state.bgmVolume;
+      renderMultiTrackTimeline();
+      scheduleSaveProject();
+    };
+    document.getElementById('bgmFadeIn').oninput = e => {
+      state.bgmFadeIn = Math.max(0, parseFloat(e.target.value) || 0);
+      renderMultiTrackTimeline();
+      scheduleSaveProject();
+    };
+    document.getElementById('bgmFadeOut').oninput = e => {
+      state.bgmFadeOut = Math.max(0, parseFloat(e.target.value) || 0);
+      renderMultiTrackTimeline();
       scheduleSaveProject();
     };
     document.getElementById('bgVideoVolume').oninput = e => {
@@ -3025,6 +3288,8 @@
       document.getElementById('voiceVolLabel').textContent = `${Math.round(state.voiceVolume * 100)}%`;
       document.getElementById('bgmVolume').value = state.bgmVolume;
       document.getElementById('bgmVolLabel').textContent = `${Math.round(state.bgmVolume * 100)}%`;
+      document.getElementById('bgmFadeIn').value = state.bgmFadeIn ?? 0;
+      document.getElementById('bgmFadeOut').value = state.bgmFadeOut ?? 0;
       document.getElementById('bgVideoVolume').value = state.bgVideoVolume;
       document.getElementById('bgVideoVolLabel').textContent = `${Math.round(state.bgVideoVolume * 100)}%`;
       document.getElementById('bgVideoMute').checked = state.bgVideoMuted;
@@ -3060,6 +3325,8 @@
           matchBgVideoDuration: state.matchBgVideoDuration,
           voiceVolume: state.voiceVolume,
           bgmVolume: state.bgmVolume,
+          bgmFadeIn: state.bgmFadeIn ?? 0,
+          bgmFadeOut: state.bgmFadeOut ?? 0,
           bgVideoVolume: state.bgVideoVolume,
           subSize: state.subSize,
           subPos: state.subPos,
@@ -3111,7 +3378,9 @@
             startTime: ac.startTime,
             trimStart: ac.trimStart,
             trimEnd: Number.isFinite(ac.trimEnd) ? ac.trimEnd : null,
-            volume: ac.volume ?? 0.8
+            volume: ac.volume ?? 0.8,
+            fadeIn: ac.fadeIn ?? 0,
+            fadeOut: ac.fadeOut ?? 0
           })),
           lineAudioMap
         };
@@ -3147,6 +3416,8 @@
           state.matchBgVideoDuration = savedProj.matchBgVideoDuration ?? false;
           state.voiceVolume = savedProj.voiceVolume ?? 1.0;
           state.bgmVolume = savedProj.bgmVolume ?? 0.2;
+          state.bgmFadeIn = savedProj.bgmFadeIn ?? 0;
+          state.bgmFadeOut = savedProj.bgmFadeOut ?? 0;
           state.bgVideoVolume = savedProj.bgVideoVolume ?? 0.5;
           state.subSize = savedProj.subSize || 54;
           state.subPos = savedProj.subPos || 'bottom';
@@ -3205,7 +3476,9 @@
                     startTime: acMeta.startTime ?? 0,
                     trimStart: acMeta.trimStart ?? 0,
                     trimEnd: Number.isFinite(acMeta.trimEnd) ? Math.min(acMeta.trimEnd, buf.duration) : buf.duration,
-                    volume: acMeta.volume ?? 0.8
+                    volume: acMeta.volume ?? 0.8,
+                    fadeIn: acMeta.fadeIn ?? 0,
+                    fadeOut: acMeta.fadeOut ?? 0
                   });
                 } catch {}
               }
@@ -3293,6 +3566,8 @@
       state.bgmRaw = null;
       state.voiceVolume = 1.0;
       state.bgmVolume = 0.2;
+      state.bgmFadeIn = 0;
+      state.bgmFadeOut = 0;
       state.bgVideoVolume = 0.5;
       state.subSize = 54;
       state.subPos = 'bottom';
