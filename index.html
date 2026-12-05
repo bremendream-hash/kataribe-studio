@@ -916,9 +916,9 @@
         </div>
         <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
           <div class="mt-edit-only" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);">
-            <button class="btn btn-sm" id="btnMtZoomOut" style="padding:2px 6px;" title="縮小">－</button>
-            <input type="range" id="mtZoom" min="5" max="250" step="5" value="50" style="width:96px;" title="タイムライン拡大・縮小" />
-            <button class="btn btn-sm" id="btnMtZoomIn" style="padding:2px 6px;" title="拡大">＋</button>
+            <button class="btn btn-sm" id="btnMtZoomOut" style="padding:2px 6px;" title="縮小 (-5%)">－</button>
+            <input type="range" id="mtZoom" min="10" max="500" step="5" value="100" style="width:96px;" title="タイムライン拡大・縮小" />
+            <button class="btn btn-sm" id="btnMtZoomIn" style="padding:2px 6px;" title="拡大 (+5%)">＋</button>
             <span id="mtZoomLabel" style="min-width:38px;text-align:right;">100%</span>
           </div>
           <button class="btn btn-sm btn-primary" id="btnAddLine">＋ セリフを追加</button>
@@ -2155,6 +2155,17 @@
       return g;
     }
 
+    function seekTimelineToClientX(clientX) {
+      if (state.isPlaying) stopPlayback();
+      const rect = mtScrollEl.getBoundingClientRect();
+      const px = state.pxPerSec || 50;
+      const { total } = computeTimeline();
+      const maxT = Math.max(total, getTotalBgClipsDuration(), 0.5);
+      const t = Math.max(0, Math.min(maxT, (clientX - rect.left + mtScrollEl.scrollLeft) / px));
+      state.currentTime = t;
+      renderFrame(t);
+    }
+
     function renderMultiTrackTimeline() {
       if (!mtRulerEl || !mtTrackVideoEl || !mtTrackScriptEl || !mtTrackAudioEl) return;
       const px = state.pxPerSec || 50;
@@ -2338,6 +2349,7 @@
               renderFrame(state.currentTime);
               scheduleSaveMedia();
             } else {
+              seekTimelineToClientX(e.clientX);
               renderMultiTrackTimeline();
             }
           };
@@ -2430,8 +2442,7 @@
               scheduleSaveProject();
               scheduleSaveMedia();
             } else {
-              state.currentTime = it.start;
-              renderFrame(state.currentTime);
+              seekTimelineToClientX(e.clientX);
               renderScript();
             }
           };
@@ -2570,6 +2581,7 @@
             if (moved) {
               scheduleSaveMedia();
             } else {
+              seekTimelineToClientX(e.clientX);
               renderMultiTrackTimeline();
             }
           };
@@ -2611,16 +2623,16 @@
         showToast(`${files.length}本の音素材をタイムラインに追加しました`);
       };
 
-      const applyZoom = val => {
-        const clamped = Math.max(5, Math.min(250, val));
-        state.pxPerSec = clamped;
-        document.getElementById('mtZoom').value = clamped;
-        document.getElementById('mtZoomLabel').textContent = `${Math.round((clamped / 50) * 100)}%`;
+      const applyZoomPct = pct => {
+        const clampedPct = Math.max(10, Math.min(500, Math.round(pct / 5) * 5));
+        state.pxPerSec = 50 * (clampedPct / 100);
+        document.getElementById('mtZoom').value = clampedPct;
+        document.getElementById('mtZoomLabel').textContent = `${clampedPct}%`;
         renderMultiTrackTimeline();
       };
-      document.getElementById('mtZoom').oninput = e => applyZoom(parseInt(e.target.value, 10) || 50);
-      document.getElementById('btnMtZoomOut').onclick = () => applyZoom((state.pxPerSec || 50) - 10);
-      document.getElementById('btnMtZoomIn').onclick = () => applyZoom((state.pxPerSec || 50) + 10);
+      document.getElementById('mtZoom').oninput = e => applyZoomPct(parseInt(e.target.value, 10) || 100);
+      document.getElementById('btnMtZoomOut').onclick = () => applyZoomPct(Math.round(((state.pxPerSec || 50) / 50) * 100) - 5);
+      document.getElementById('btnMtZoomIn').onclick = () => applyZoomPct(Math.round(((state.pxPerSec || 50) / 50) * 100) + 5);
 
       document.getElementById('mtAudioVol').oninput = e => {
         if (!state.selectedClip || state.selectedClip.type !== 'audio') return;
