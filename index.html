@@ -1325,6 +1325,9 @@
       ctx.restore();
     }
 
+    const lastBgCanvas = document.createElement('canvas');
+    let hasLastBgFrame = false;
+
     function renderFrame(timeSec) {
       const W = canvas.width;
       const H = canvas.height;
@@ -1338,11 +1341,19 @@
         if (!state.isPlaying && Math.abs(vid.currentTime - activeBg.videoTime) > 0.08) {
           try { vid.currentTime = activeBg.videoTime; } catch {}
         }
-        if (vid.readyState >= 2) {
+        if (vid.readyState >= 2 && vid.videoWidth > 0) {
           const scale = Math.max(W / vid.videoWidth, H / vid.videoHeight);
           const dw = vid.videoWidth * scale;
           const dh = vid.videoHeight * scale;
           ctx.drawImage(vid, (W - dw) / 2, (H - dh) / 2, dw, dh);
+          if (lastBgCanvas.width !== W || lastBgCanvas.height !== H) {
+            lastBgCanvas.width = W;
+            lastBgCanvas.height = H;
+          }
+          lastBgCanvas.getContext('2d').drawImage(canvas, 0, 0);
+          hasLastBgFrame = true;
+        } else if (hasLastBgFrame && lastBgCanvas.width === W && lastBgCanvas.height === H) {
+          ctx.drawImage(lastBgCanvas, 0, 0);
         }
       } else if (state.bgImage) {
         const img = state.bgImage;
@@ -1508,6 +1519,19 @@
         if (vid.paused) vid.play().catch(() => {});
         if (Math.abs(vid.currentTime - videoTime) > 0.45) {
           try { vid.currentTime = videoTime; } catch {}
+        }
+      }
+
+      // Pre-seek next clip 1.2s before current clip ends to avoid transition lag
+      const clipEnd = Number.isFinite(clip.trimEnd) ? clip.trimEnd : clip.duration;
+      if (clipEnd - videoTime <= 1.2) {
+        const nextActive = getActiveBgClipAt(timeSec + 1.25);
+        if (nextActive && nextActive.clip.id !== clip.id && nextActive.clip.video) {
+          const nVid = nextActive.clip.video;
+          const nStart = Math.max(0, Number(nextActive.clip.trimStart) || 0);
+          if (nVid.paused && Math.abs(nVid.currentTime - nStart) > 0.1) {
+            try { nVid.currentTime = nStart; } catch {}
+          }
         }
       }
     }
@@ -1793,25 +1817,53 @@
         const W = canvas.width - (canvas.width % 2);
         const H = canvas.height - (canvas.height % 2);
 
-        // Pick supported H.264 codec
-        const candidateCodecs = ['avc1.4d002a', 'avc1.64002a', 'avc1.42001f', 'avc1.42E01E'];
+        // Pick supported video codec (H.264 preferred, VP9 fallback)
+        const candidateVideoCodecs = [
+          { codec: 'avc1.4d002a', mux: 'avc' },
+          { codec: 'avc1.64002a', mux: 'avc' },
+          { codec: 'avc1.42001f', mux: 'avc' },
+          { codec: 'avc1.42E01E', mux: 'avc' },
+          { codec: 'vp09.00.10.08', mux: 'vp9' }
+        ];
         let videoCodec = null;
-        for (const c of candidateCodecs) {
-          const sup = await VideoEncoder.isConfigSupported({
-            codec: c,
-            width: W,
-            height: H,
-            bitrate,
-            framerate: fps
-          });
-          if (sup.supported) { videoCodec = c; break; }
+        for (const c of candidateVideoCodecs) {
+          try {
+            const sup = await VideoEncoder.isConfigSupported({
+              codec: c.codec,
+              width: W,
+              height: H,
+              bitrate,
+              framerate: fps
+            });
+            if (sup.supported) { videoCodec = c; break; }
+          } catch {}
         }
         if (!videoCodec) {
-          throw new Error('この解像度での H.264 エンコードにブラウザが対応していません');
+          throw new Error('このブラウザは映像の高速エンコードに対応していません（通常の書き出しをご利用ください）');
         }
 
+        // Pick supported audio codec (AAC preferred, Opus fallback)
         const sampleRate = 48000;
         const numChannels = 2;
+        const candidateAudioCodecs = [
+          { codec: 'mp4a.40.2', mux: 'aac', bitrate: 128000 },
+          { codec: 'opus', mux: 'opus', bitrate: 128000 }
+        ];
+        let audioCodec = null;
+        for (const a of candidateAudioCodecs) {
+          try {
+            const sup = await AudioEncoder.isConfigSupported({
+              codec: a.codec,
+              numberOfChannels: numChannels,
+              sampleRate,
+              bitrate: a.bitrate
+            });
+            if (sup.supported) { audioCodec = a; break; }
+          } catch {}
+        }
+        if (!audioCodec) {
+          throw new Error('このブラウザは音声の高速エンコードに対応していません（通常の書き出しをご利用ください）');
+        }
         const totalSamples = Math.max(1, Math.ceil(total * sampleRate));
         const offlineCtx = new OfflineAudioContext(numChannels, totalSamples, sampleRate);
 
@@ -1880,8 +1932,8 @@
 
         const muxer = new Mp4Muxer.Muxer({
           target: new Mp4Muxer.ArrayBufferTarget(),
-          video: { codec: 'avc', width: W, height: H },
-          audio: { codec: 'aac', numberOfChannels: numChannels, sampleRate },
+          video: { codec: videoCodec.mux, width: W, height: H },
+          audio: { codec: audioCodec.mux, numberOfChannels: numChannels, sampleRate },
           fastStart: 'in-memory'
         });
 
@@ -1891,7 +1943,7 @@
           error: e => { encoderErr = e; }
         });
         videoEncoder.configure({
-          codec: videoCodec,
+          codec: videoCodec.codec,
           width: W,
           height: H,
           bitrate,
@@ -1903,10 +1955,10 @@
           error: e => { encoderErr = e; }
         });
         audioEncoder.configure({
-          codec: 'mp4a.40.2',
+          codec: audioCodec.codec,
           numberOfChannels: numChannels,
           sampleRate,
-          bitrate: 128000
+          bitrate: audioCodec.bitrate
         });
 
         // Encode audio in 1024-sample chunks (planar f32)
