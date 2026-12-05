@@ -1323,13 +1323,15 @@
         const lineHeight = fontSize * 1.35;
         const totalH = wrapped.length * lineHeight;
 
-        let baseY = H * 0.82;
+        const boxPad = 24;
+        let baseY = state.aspect === '16:9'
+          ? (H - 24 - boxPad / 2 - totalH / 2)
+          : (H * 0.82);
         if (state.subPos === 'top') baseY = H * 0.16;
         if (state.subPos === 'middle') baseY = H * 0.50;
 
         // Subtle backing box
         ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-        const boxPad = 24;
         ctx.beginPath();
         ctx.roundRect(W * 0.05, baseY - totalH / 2 - boxPad / 2, W * 0.90, totalH + boxPad, 20);
         ctx.fill();
