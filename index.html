@@ -1806,6 +1806,20 @@
       };
 
       state.currentTime = 0;
+      const firstBg = getActiveBgClipAt(0);
+      if (firstBg && firstBg.clip.video) {
+        await new Promise(resolve => {
+          const v = firstBg.clip.video;
+          if (Math.abs(v.currentTime - firstBg.videoTime) <= 0.03 && v.readyState >= 2) return resolve();
+          let done = false;
+          const fin = () => { if (!done) { done = true; v.removeEventListener('seeked', fin); resolve(); } };
+          v.addEventListener('seeked', fin, { once: true });
+          setTimeout(fin, 400);
+          try { v.currentTime = firstBg.videoTime; } catch { fin(); }
+        });
+      }
+      renderFrame(0);
+      if (useScaled && expCtx) expCtx.drawImage(canvas, 0, 0, expW, expH);
       recorder.start(1000);
       copyLoop();
       startPlayback(dest, () => {
