@@ -1981,19 +1981,32 @@
     }
 
     // ===== TTS Generation =====
-    async function generateAudioForLine(line) {
+    function updateLineStatusBadge(line) {
+      if (!scriptListEl) return;
+      const row = scriptListEl.querySelector(`.script-row[data-line-id="${line.id}"]`);
+      if (!row) return;
+      const el = row.querySelector('.audio-status');
+      if (!el) return;
+      const dur = Math.max(0.5, line.audioBuffer ? line.audioBuffer.duration : line.duration);
+      el.className = 'audio-status' + (line.status === '完了' ? ' ready' : (line.status.includes('中') || line.status.includes('待機') ? ' loading' : ''));
+      el.textContent = `${line.status} (${dur.toFixed(1)}s)`;
+    }
+
+    async function generateAudioForLine(line, { silentRender = false } = {}) {
       const provider = document.getElementById('ttsProvider').value;
       const char = state.characters.find(c => c.id === line.charId) || state.characters[0];
 
       if (provider === 'webspeech') {
         line.duration = Math.max(2.0, line.text.length * 0.22 + 0.6);
         line.status = '標準音声(試聴)';
-        renderScript();
+        if (silentRender) updateLineStatusBadge(line);
+        else renderScript();
         return;
       }
 
       line.status = '生成中...';
-      renderScript();
+      if (silentRender) updateLineStatusBadge(line);
+      else renderScript();
 
       try {
         let arrayBuf = null;
@@ -2016,7 +2029,8 @@
                 if (errJson.retryAfter) waitSec = Number(errJson.retryAfter) + 0.8;
               } catch {}
               line.status = `待機(${Math.ceil(waitSec)}s)...`;
-              renderScript();
+              if (silentRender) updateLineStatusBadge(line);
+              else renderScript();
               await sleep(waitSec * 1000);
               continue;
             }
@@ -2082,10 +2096,14 @@
       } catch (err) {
         console.error(err);
         line.status = '失敗(ファイル可)';
-        showToast(`音声生成エラー: ${err.message}`);
+        if (!silentRender) showToast(`音声生成エラー: ${err.message}`);
       }
-      renderScript();
-      renderFrame(state.currentTime);
+      if (silentRender) {
+        updateLineStatusBadge(line);
+      } else {
+        renderScript();
+        renderFrame(state.currentTime);
+      }
     }
 
     const VOICEVOX_VOICES = [
@@ -3100,12 +3118,17 @@
         };
         row.querySelector('.sel-char').onchange = e => {
           line.charId = e.target.value;
+          if (line.status === '完了') line.status = '要再生成';
           renderScript();
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
         row.querySelector('.inp-text').oninput = e => {
           line.text = e.target.value;
+          if (line.status === '完了') {
+            line.status = '要再生成';
+            updateLineStatusBadge(line);
+          }
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
@@ -3483,11 +3506,59 @@
       scheduleSaveProject();
     };
 
+    let isGeneratingAll = false;
+    let cancelGenAll = false;
     document.getElementById('btnGenAll').onclick = async () => {
-      for (const line of state.lines) {
-        await generateAudioForLine(line);
+      const btn = document.getElementById('btnGenAll');
+      if (isGeneratingAll) {
+        cancelGenAll = true;
+        btn.textContent = '⏹ 中断中...';
+        return;
       }
-      showToast('全セリフの音声処理が完了しました');
+
+      let targets = state.lines.filter(l => l.text.trim() && (!l.audioBuffer || l.status !== '完了'));
+      if (targets.length === 0) {
+        const nonEmpty = state.lines.filter(l => l.text.trim());
+        if (nonEmpty.length === 0) return showToast('セリフがありません');
+        if (!confirm(`全${nonEmpty.length}行はすでに音声生成済みです。すべて作り直しますか？`)) return;
+        targets = nonEmpty;
+      }
+
+      const skippedCount = state.lines.filter(l => l.text.trim()).length - targets.length;
+      const provider = document.getElementById('ttsProvider').value;
+      const hasVvKey = !!document.getElementById('vvApiKey').value.trim();
+      const concurrency = (provider === 'openai' || (provider === 'voicevox_web' && hasVvKey)) ? 4 : 1;
+
+      isGeneratingAll = true;
+      cancelGenAll = false;
+      let done = 0;
+      const total = targets.length;
+      btn.textContent = `⏹ 中断 (0/${total})`;
+
+      let cursor = 0;
+      const worker = async () => {
+        while (!cancelGenAll) {
+          const idx = cursor++;
+          if (idx >= total) break;
+          await generateAudioForLine(targets[idx], { silentRender: true });
+          done++;
+          btn.textContent = cancelGenAll ? '⏹ 中断中...' : `⏹ 中断 (${done}/${total})`;
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(concurrency, total) }, worker));
+
+      isGeneratingAll = false;
+      btn.textContent = '🎙️ 全セリフ音声生成';
+      renderScript();
+      renderFrame(state.currentTime);
+      if (cancelGenAll) {
+        showToast(`音声生成を中断しました（${done}/${total}行完了）`);
+      } else if (skippedCount > 0) {
+        showToast(`未生成の${done}行を生成しました（生成済み${skippedCount}行はスキップ）`);
+      } else {
+        showToast(`全${done}行の音声生成が完了しました！`);
+      }
     };
 
     document.getElementById('btnPlay').onclick = () => {
