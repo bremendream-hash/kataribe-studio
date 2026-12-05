@@ -1983,6 +1983,8 @@
             startTime: savedMeta?.startTime ?? Math.max(0, state.currentTime || 0),
             trimStart: savedMeta?.trimStart ?? 0,
             trimEnd: Number.isFinite(savedMeta?.trimEnd) ? Math.min(savedMeta.trimEnd, buffer.duration) : buffer.duration,
+            minTrimStart: savedMeta?.minTrimStart ?? 0,
+            maxTrimEnd: Number.isFinite(savedMeta?.maxTrimEnd) ? Math.min(savedMeta.maxTrimEnd, buffer.duration) : buffer.duration,
             volume: savedMeta?.volume ?? 0.8,
             fadeIn: savedMeta?.fadeIn ?? 0,
             fadeOut: savedMeta?.fadeOut ?? 0
@@ -2021,8 +2023,10 @@
         }
         const origTrimStart = Number(c.trimStart) || 0;
         const origTrimEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
+        const origMaxEnd = Number.isFinite(c.maxTrimEnd) ? c.maxTrimEnd : c.duration;
         const splitPoint = origTrimStart + offset;
         c.trimEnd = splitPoint;
+        c.maxTrimEnd = splitPoint;
 
         const vid2 = document.createElement('video');
         vid2.src = URL.createObjectURL(c.blob);
@@ -2036,7 +2040,9 @@
           video: vid2,
           duration: c.duration,
           trimStart: splitPoint,
-          trimEnd: origTrimEnd
+          trimEnd: origTrimEnd,
+          minTrimStart: splitPoint,
+          maxTrimEnd: origMaxEnd
         };
         vid2.onseeked = () => { if (!state.isPlaying) renderFrame(state.currentTime); };
         vid2.load();
@@ -2061,9 +2067,11 @@
         }
         const origTrimStart = Number(ac.trimStart) || 0;
         const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
+        const origMaxEnd = Number.isFinite(ac.maxTrimEnd) ? ac.maxTrimEnd : ac.duration;
         const splitPoint = origTrimStart + offset;
         const origFo = ac.fadeOut ?? 0;
         ac.trimEnd = splitPoint;
+        ac.maxTrimEnd = splitPoint;
         ac.fadeOut = 0;
         const ac2 = {
           id: crypto.randomUUID(),
@@ -2074,6 +2082,8 @@
           startTime: clipStart + offset,
           trimStart: splitPoint,
           trimEnd: origTrimEnd,
+          minTrimStart: splitPoint,
+          maxTrimEnd: origMaxEnd,
           volume: ac.volume ?? 0.8,
           fadeIn: 0,
           fadeOut: origFo
@@ -2211,10 +2221,10 @@
           const startX = e.clientX;
           const origStart = Number(c.trimStart) || 0;
           const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 10);
-          const origLen = Math.max(0.2, origEnd - origStart);
+          const minStart = Number(c.minTrimStart) || 0;
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            const nextStart = Math.max(0, Math.min(origEnd - 0.2, origStart + dt));
+            const nextStart = Math.max(minStart, Math.min(origEnd - 0.2, origStart + dt));
             const appliedDt = nextStart - origStart;
             c.trimStart = nextStart;
             const newLen = Math.max(0.2, origEnd - nextStart);
@@ -2243,9 +2253,9 @@
           const startX = e.clientX;
           const origStart = Number(c.trimStart) || 0;
           const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 10);
+          const maxEnd = Number.isFinite(c.maxTrimEnd) ? c.maxTrimEnd : ((Number.isFinite(c.duration) && c.duration > 0) ? c.duration : origEnd);
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            const maxEnd = (Number.isFinite(c.duration) && c.duration > 0) ? c.duration : origEnd;
             const nextEnd = Math.max(origStart + 0.2, Math.min(maxEnd, origEnd + dt));
             c.trimEnd = nextEnd;
             const newLen = Math.max(0.2, nextEnd - origStart);
@@ -2477,10 +2487,11 @@
           const origTrimStart = Number(ac.trimStart) || 0;
           const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
           const origStartTime = Number(ac.startTime) || 0;
+          const minStart = Number(ac.minTrimStart) || 0;
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
             const maxDt = origTrimEnd - origTrimStart - 0.15;
-            const minDt = Math.max(-origTrimStart, -origStartTime);
+            const minDt = Math.max(minStart - origTrimStart, -origStartTime);
             const clampedDt = Math.max(minDt, Math.min(maxDt, dt));
             ac.trimStart = origTrimStart + clampedDt;
             ac.startTime = Math.max(0, origStartTime + clampedDt);
@@ -2503,9 +2514,10 @@
           const startX = e.clientX;
           const origTrimStart = Number(ac.trimStart) || 0;
           const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
+          const maxEnd = Number.isFinite(ac.maxTrimEnd) ? ac.maxTrimEnd : (ac.duration || origTrimEnd);
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            ac.trimEnd = Math.max(origTrimStart + 0.15, Math.min(ac.duration || origTrimEnd, origTrimEnd + dt));
+            ac.trimEnd = Math.max(origTrimStart + 0.15, Math.min(maxEnd, origTrimEnd + dt));
             renderMultiTrackTimeline();
             renderFrame(state.currentTime);
           };
@@ -2946,7 +2958,9 @@
           video: vid,
           duration: 0,
           trimStart: savedMeta?.trimStart ?? 0,
-          trimEnd: savedMeta?.trimEnd ?? Infinity
+          trimEnd: savedMeta?.trimEnd ?? Infinity,
+          minTrimStart: savedMeta?.minTrimStart ?? 0,
+          maxTrimEnd: savedMeta?.maxTrimEnd ?? Infinity
         };
         let resolved = false;
         const syncMeta = () => {
@@ -3402,7 +3416,9 @@
             name: c.name,
             blob: c.blob,
             trimStart: c.trimStart,
-            trimEnd: Number.isFinite(c.trimEnd) ? c.trimEnd : null
+            trimEnd: Number.isFinite(c.trimEnd) ? c.trimEnd : null,
+            minTrimStart: c.minTrimStart ?? 0,
+            maxTrimEnd: Number.isFinite(c.maxTrimEnd) ? c.maxTrimEnd : null
           })),
           bgmRaw: state.bgmRaw || null,
           audioClips: state.audioClips.map(ac => ({
@@ -3412,6 +3428,8 @@
             startTime: ac.startTime,
             trimStart: ac.trimStart,
             trimEnd: Number.isFinite(ac.trimEnd) ? ac.trimEnd : null,
+            minTrimStart: ac.minTrimStart ?? 0,
+            maxTrimEnd: Number.isFinite(ac.maxTrimEnd) ? ac.maxTrimEnd : null,
             volume: ac.volume ?? 0.8,
             fadeIn: ac.fadeIn ?? 0,
             fadeOut: ac.fadeOut ?? 0
@@ -3510,6 +3528,8 @@
                     startTime: acMeta.startTime ?? 0,
                     trimStart: acMeta.trimStart ?? 0,
                     trimEnd: Number.isFinite(acMeta.trimEnd) ? Math.min(acMeta.trimEnd, buf.duration) : buf.duration,
+                    minTrimStart: acMeta.minTrimStart ?? 0,
+                    maxTrimEnd: Number.isFinite(acMeta.maxTrimEnd) ? Math.min(acMeta.maxTrimEnd, buf.duration) : buf.duration,
                     volume: acMeta.volume ?? 0.8,
                     fadeIn: acMeta.fadeIn ?? 0,
                     fadeOut: acMeta.fadeOut ?? 0
