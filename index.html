@@ -736,6 +736,10 @@
         <option value="16:9">🖥️ 横型 16:9 (1920×1080)</option>
       </select>
       <button class="btn" id="btnGenAll">🎙️ 全セリフ音声生成</button>
+      <select id="exportRes" style="width:auto;" title="書き出し解像度（720pが軽くて安定）">
+        <option value="720" selected>📺 720p (推奨・安定)</option>
+        <option value="1080">💎 1080p (高画質・重め)</option>
+      </select>
       <select id="exportBitrate" style="width:auto;" title="書き出し画質・容量">
         <option value="2000000" selected>⚡ 軽量・高画質 (2Mbps)</option>
         <option value="5000000">✨ 最高画質 (5Mbps)</option>
@@ -1172,7 +1176,7 @@
       for (const c of valid) {
         const len = getBgClipLen(c);
         if (t < acc + len || c === valid[valid.length - 1]) {
-          const localOffset = Math.min(len - 0.001, Math.max(0, t - acc));
+          const localOffset = Math.min(Math.max(0, len - 0.04), Math.max(0, t - acc));
           const videoTime = (Number(c.trimStart) || 0) + localOffset;
           return { clip: c, videoTime };
         }
@@ -1338,7 +1342,7 @@
       const activeBg = getActiveBgClipAt(timeSec);
       if (activeBg && activeBg.clip.video) {
         const vid = activeBg.clip.video;
-        if (!state.isPlaying && Math.abs(vid.currentTime - activeBg.videoTime) > 0.08) {
+        if (!state.isPlaying && !state.isExporting && Math.abs(vid.currentTime - activeBg.videoTime) > 0.08) {
           try { vid.currentTime = activeBg.videoTime; } catch {}
         }
         if (vid.readyState >= 2 && vid.videoWidth > 0) {
@@ -1742,15 +1746,27 @@
       if (!mimeType) return showToast('このブラウザは動画録画に対応していません');
 
       const bitrate = parseInt(document.getElementById('exportBitrate').value || '2000000', 10);
+      const resVal = parseInt(document.getElementById('exportRes')?.value || '720', 10);
+      const expW = resVal === 720 ? (state.aspect === '9:16' ? 720 : 1280) : canvas.width;
+      const expH = resVal === 720 ? (state.aspect === '9:16' ? 1280 : 720) : canvas.height;
+      const useScaled = (expW !== canvas.width || expH !== canvas.height);
+      const expCanvas = useScaled ? document.createElement('canvas') : canvas;
+      if (useScaled) {
+        expCanvas.width = expW;
+        expCanvas.height = expH;
+      }
+      const expCtx = useScaled ? expCanvas.getContext('2d') : null;
 
       state.isExporting = true;
       const btn = document.getElementById('btnExport');
+      const btnFast = document.getElementById('btnExportFast');
       btn.disabled = true;
-      btn.textContent = `⏳ 書き出し中 (${ext.toUpperCase()})...`;
+      if (btnFast) btnFast.disabled = true;
+      btn.textContent = `⏳ 書き出し 0%`;
 
       const ctxAudio = getAudioCtx();
       const dest = ctxAudio.createMediaStreamDestination();
-      const canvasStream = canvas.captureStream(30);
+      const canvasStream = expCanvas.captureStream(30);
       const combined = new MediaStream([
         ...canvasStream.getVideoTracks(),
         ...dest.stream.getAudioTracks()
@@ -1759,7 +1775,20 @@
       const recorder = new MediaRecorder(combined, { mimeType, videoBitsPerSecond: bitrate });
       const chunks = [];
       recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+
+      let copyRaf = null;
+      const copyLoop = () => {
+        if (!state.isExporting) return;
+        if (useScaled && expCtx) {
+          expCtx.drawImage(canvas, 0, 0, expW, expH);
+        }
+        const pct = total > 0 ? Math.min(99, Math.round((state.currentTime / total) * 100)) : 0;
+        btn.textContent = `⏳ 書き出し ${pct}%`;
+        copyRaf = requestAnimationFrame(copyLoop);
+      };
+
       recorder.onstop = () => {
+        if (copyRaf) cancelAnimationFrame(copyRaf);
         const blob = new Blob(chunks, { type: mimeType });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -1769,6 +1798,7 @@
         URL.revokeObjectURL(url);
         state.isExporting = false;
         btn.disabled = false;
+        if (btnFast) btnFast.disabled = false;
         btn.textContent = '💾 動画を書き出し (MP4)';
         showToast(ext === 'mp4'
           ? 'MP4動画の書き出しが完了しました！'
@@ -1776,9 +1806,12 @@
       };
 
       state.currentTime = 0;
-      recorder.start();
+      recorder.start(1000);
+      copyLoop();
       startPlayback(dest, () => {
-        setTimeout(() => recorder.stop(), 200);
+        setTimeout(() => {
+          if (recorder.state !== 'inactive') recorder.stop();
+        }, 450);
       });
     }
 
@@ -1814,8 +1847,16 @@
         const Mp4Muxer = await loadMp4Muxer();
         const fps = 30;
         const bitrate = parseInt(document.getElementById('exportBitrate').value || '2000000', 10);
-        const W = canvas.width - (canvas.width % 2);
-        const H = canvas.height - (canvas.height % 2);
+        const resVal = parseInt(document.getElementById('exportRes')?.value || '720', 10);
+        const W = resVal === 720 ? (state.aspect === '9:16' ? 720 : 1280) : (canvas.width - (canvas.width % 2));
+        const H = resVal === 720 ? (state.aspect === '9:16' ? 1280 : 720) : (canvas.height - (canvas.height % 2));
+        const useScaled = (W !== canvas.width || H !== canvas.height);
+        const expCanvas = useScaled ? document.createElement('canvas') : canvas;
+        if (useScaled) {
+          expCanvas.width = W;
+          expCanvas.height = H;
+        }
+        const expCtx = useScaled ? expCanvas.getContext('2d') : null;
 
         // Pick supported video codec (H.264 preferred, VP9 fallback)
         const candidateVideoCodecs = [
@@ -1984,7 +2025,7 @@
         }
 
         const seekVideoForFrame = (vid, targetT) => new Promise(resolve => {
-          if (!vid || Math.abs(vid.currentTime - targetT) <= 0.02) return resolve();
+          if (!vid || Math.abs(vid.currentTime - targetT) <= 0.03) return resolve();
           let done = false;
           const finish = () => {
             if (done) return;
@@ -1993,7 +2034,7 @@
             resolve();
           };
           vid.addEventListener('seeked', finish, { once: true });
-          setTimeout(finish, 250);
+          setTimeout(finish, 90);
           try { vid.currentTime = targetT; } catch { finish(); }
         });
 
@@ -2007,8 +2048,15 @@
             await seekVideoForFrame(activeBg.clip.video, activeBg.videoTime);
           }
           renderFrame(t);
+          if (useScaled && expCtx) {
+            expCtx.drawImage(canvas, 0, 0, W, H);
+          }
 
-          const frame = new VideoFrame(canvas, {
+          while (videoEncoder.encodeQueueSize > 3) {
+            await new Promise(r => setTimeout(r, 8));
+          }
+
+          const frame = new VideoFrame(expCanvas, {
             timestamp: Math.round(t * 1_000_000),
             duration: frameDurUs
           });
@@ -2018,9 +2066,6 @@
           if (i % 6 === 0) {
             const pct = Math.min(99, Math.round((i / totalFrames) * 100));
             btn.textContent = `⚡ 書き出し ${pct}%`;
-            while (videoEncoder.encodeQueueSize > 8) {
-              await new Promise(r => setTimeout(r, 10));
-            }
             await new Promise(r => setTimeout(r, 0));
           }
         }
