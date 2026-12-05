@@ -150,6 +150,24 @@
     .workspace.focus-layout.focus-bt .timeline-pane { grid-column: 1; grid-row: 1; border-bottom: 1px solid var(--border); }
     .workspace.focus-layout.focus-bt .preview-pane { grid-column: 1; grid-row: 2; border-right: none; }
 
+    .workspace.focus-layout.is-portrait.focus-lr {
+      grid-template-columns: minmax(230px, 27%) 1fr;
+    }
+    .workspace.focus-layout.is-portrait.focus-rl {
+      grid-template-columns: 1fr minmax(230px, 27%);
+    }
+    .workspace.focus-layout.is-portrait .preview-stage {
+      padding: 6px;
+    }
+    .workspace.focus-layout.is-portrait .transport {
+      padding: 6px 10px;
+      gap: 8px;
+    }
+    .workspace.focus-layout.is-portrait .time-readout {
+      min-width: 86px;
+      font-size: 11px;
+    }
+
     .btn-pocket.active {
       border-color: var(--accent-2);
       background: rgba(56, 189, 248, 0.16);
@@ -3729,6 +3747,7 @@
       document.getElementById('aspectSelect').value = state.aspect;
       canvas.width = state.aspect === '9:16' ? 1080 : 1920;
       canvas.height = state.aspect === '9:16' ? 1920 : 1080;
+      if (typeof updateWorkspaceLayout === 'function') updateWorkspaceLayout();
       document.getElementById('bgColor').value = state.bgColor;
       document.getElementById('voiceVolume').value = state.voiceVolume;
       document.getElementById('voiceVolLabel').textContent = `${Math.round(state.voiceVolume * 100)}%`;
@@ -4140,7 +4159,8 @@
     const btnFocusArrange = document.getElementById('btnFocusArrange');
 
     function updateWorkspaceLayout() {
-      workspaceEl.classList.remove('hide-left', 'hide-right', 'focus-layout', 'focus-lr', 'focus-rl', 'focus-tb', 'focus-bt');
+      workspaceEl.classList.remove('hide-left', 'hide-right', 'focus-layout', 'focus-lr', 'focus-rl', 'focus-tb', 'focus-bt', 'is-portrait');
+      workspaceEl.classList.toggle('is-portrait', state.aspect === '9:16');
       const isFocus = !showLeftPane && !showRightPane;
       if (isFocus) {
         const arr = focusArranges[focusArrangeIdx % focusArranges.length];
