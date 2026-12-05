@@ -455,12 +455,25 @@
       position: absolute;
       top: 0;
       bottom: 0;
-      width: 8px;
+      width: 12px;
       cursor: ew-resize;
-      z-index: 4;
-      background: rgba(255,255,255,0.12);
+      z-index: 6;
+      background: rgba(255,255,255,0.22);
       opacity: 0;
-      transition: opacity 0.12s;
+      transition: opacity 0.12s, background 0.12s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mt-trim-handle::after {
+      content: "";
+      width: 2px;
+      height: 12px;
+      background: rgba(255,255,255,0.85);
+      border-radius: 1px;
+    }
+    .mt-trim-handle:hover {
+      background: rgba(255,255,255,0.42);
     }
     .mt-clip:hover .mt-trim-handle,
     .mt-clip.selected .mt-trim-handle {
@@ -2188,16 +2201,26 @@
         const leftH = clipEl.querySelector('.mt-trim-handle.left');
         const rightH = clipEl.querySelector('.mt-trim-handle.right');
 
+        const clipStartTimeOnTrack = vAcc;
+        const labelSpan = clipEl.querySelector('span');
+
         leftH.onpointerdown = e => {
           e.stopPropagation();
           state.selectedClip = { type: 'video', id: c.id };
+          clipEl.classList.add('selected');
           const startX = e.clientX;
           const origStart = Number(c.trimStart) || 0;
-          const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
+          const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 10);
+          const origLen = Math.max(0.2, origEnd - origStart);
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            c.trimStart = Math.max(0, Math.min(origEnd - 0.2, origStart + dt));
-            renderMultiTrackTimeline();
+            const nextStart = Math.max(0, Math.min(origEnd - 0.2, origStart + dt));
+            const appliedDt = nextStart - origStart;
+            c.trimStart = nextStart;
+            const newLen = Math.max(0.2, origEnd - nextStart);
+            clipEl.style.left = `${(clipStartTimeOnTrack + appliedDt) * px}px`;
+            clipEl.style.width = `${Math.max(16, newLen * px)}px`;
+            if (labelSpan) labelSpan.textContent = `🎬 ${idx + 1}. ${c.name} (${newLen.toFixed(1)}s)`;
             renderFrame(state.currentTime);
           };
           const onUp = () => {
@@ -2205,6 +2228,8 @@
             window.removeEventListener('pointerup', onUp);
             renderBgClips();
             updateBgVideoInfo();
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
             scheduleSaveMedia();
           };
           window.addEventListener('pointermove', onMove);
@@ -2214,13 +2239,18 @@
         rightH.onpointerdown = e => {
           e.stopPropagation();
           state.selectedClip = { type: 'video', id: c.id };
+          clipEl.classList.add('selected');
           const startX = e.clientX;
           const origStart = Number(c.trimStart) || 0;
-          const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
+          const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 10);
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            c.trimEnd = Math.max(origStart + 0.2, Math.min(c.duration || origEnd, origEnd + dt));
-            renderMultiTrackTimeline();
+            const maxEnd = (Number.isFinite(c.duration) && c.duration > 0) ? c.duration : origEnd;
+            const nextEnd = Math.max(origStart + 0.2, Math.min(maxEnd, origEnd + dt));
+            c.trimEnd = nextEnd;
+            const newLen = Math.max(0.2, nextEnd - origStart);
+            clipEl.style.width = `${Math.max(16, newLen * px)}px`;
+            if (labelSpan) labelSpan.textContent = `🎬 ${idx + 1}. ${c.name} (${newLen.toFixed(1)}s)`;
             renderFrame(state.currentTime);
           };
           const onUp = () => {
@@ -2228,6 +2258,8 @@
             window.removeEventListener('pointerup', onUp);
             renderBgClips();
             updateBgVideoInfo();
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
             scheduleSaveMedia();
           };
           window.addEventListener('pointermove', onMove);
