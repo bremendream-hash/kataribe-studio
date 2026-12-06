@@ -550,7 +550,7 @@
     }
     .script-row {
       display: grid;
-      grid-template-columns: 28px 115px 1fr 68px 94px 206px;
+      grid-template-columns: 28px 115px 1fr 68px 68px 94px 206px;
       gap: 6px;
       align-items: center;
       background: var(--panel-2);
@@ -576,6 +576,7 @@
     .workspace.focus-layout .script-row .row-idx { order: 1; width: 22px; }
     .workspace.focus-layout .script-row .sel-char { order: 2; width: 112px; }
     .workspace.focus-layout .script-row .gap-cell { order: 3; width: 72px; }
+    .workspace.focus-layout .script-row .speed-cell { order: 3; width: 72px; }
     .workspace.focus-layout .script-row .row-actions {
       order: 4;
       margin-left: auto;
@@ -715,7 +716,7 @@
         grid-template-columns: 260px 1fr 280px;
       }
       .workspace:not(.focus-layout) .script-row {
-        grid-template-columns: 24px 100px 1fr 62px 84px 190px;
+        grid-template-columns: 24px 100px 1fr 60px 60px 84px 190px;
       }
     }
   </style>
@@ -906,13 +907,19 @@
               <input type="number" id="charScale" value="1.0" min="0.3" max="2.5" step="0.1" />
             </div>
           </div>
-          <div>
-            <span class="hint">キャラ表示モード</span>
-            <select id="charDisplayMode">
-              <option value="auto" selected>自動（縦型=1人 / 横型=左右に並べる）</option>
-              <option value="all">常に全員を並べて表示</option>
-              <option value="active">常に話しているキャラのみ</option>
-            </select>
+          <div class="grid-2">
+            <div>
+              <span class="hint">全体のセリフ速度(倍)</span>
+              <input type="number" id="speechSpeed" value="1.0" min="0.5" max="2.0" step="0.05" />
+            </div>
+            <div>
+              <span class="hint">キャラ表示モード</span>
+              <select id="charDisplayMode">
+                <option value="auto" selected>自動（縦型=1人 / 横型=左右に並べる）</option>
+                <option value="all">常に全員を並べて表示</option>
+                <option value="active">常に話しているキャラのみ</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1044,6 +1051,7 @@
       subSize: 54,
       subPos: 'bottom',
       gapSec: 0.25,
+      speechSpeed: 1.0,
       charScale: 1.0,
       charDisplayMode: 'auto',
       isPlaying: false,
@@ -1148,6 +1156,13 @@
     }
 
     // ===== Timing Helpers =====
+    function getLineSpeed(line) {
+      const spd = Number(line && line.speed);
+      if (Number.isFinite(spd) && spd > 0) return Math.min(2.0, Math.max(0.5, spd));
+      const base = Number(state.speechSpeed);
+      return Number.isFinite(base) && base > 0 ? Math.min(2.0, Math.max(0.5, base)) : 1.0;
+    }
+
     function getBgClipLen(c) {
       const start = Math.max(0, Number(c.trimStart) || 0);
       const end = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 0);
@@ -1190,7 +1205,9 @@
       const items = [];
       for (const line of state.lines) {
         const start = t;
-        const dur = Math.max(0.5, line.audioBuffer ? line.audioBuffer.duration : line.duration);
+        const speed = getLineSpeed(line);
+        const rawDur = line.audioBuffer ? line.audioBuffer.duration : line.duration;
+        const dur = Math.max(0.3, rawDur / speed);
         const end = start + dur;
         const gap = Number.isFinite(line.gapAfter) ? Math.max(0, line.gapAfter) : state.gapSec;
         items.push({ line, start, end, dur, gap });
@@ -1232,8 +1249,9 @@
 
     function getLipOpenAmount(line, localTime) {
       if (!line) return 0;
+      const speed = getLineSpeed(line);
       if (line.envelope && line.envelope.length > 0) {
-        const idx = Math.floor(localTime / 0.05);
+        const idx = Math.floor((localTime * speed) / 0.05);
         return line.envelope[idx] || 0;
       }
       if (document.getElementById('ttsProvider').value === 'webspeech') {
@@ -1583,12 +1601,14 @@
       for (const it of items) {
         if (it.end <= startAt) continue;
         if (it.line.audioBuffer) {
+          const speed = getLineSpeed(it.line);
           const src = ctxAudio.createBufferSource();
           src.buffer = it.line.audioBuffer;
+          src.playbackRate.value = speed;
           src.connect(voiceGain);
 
           const delay = Math.max(0, it.start - startAt);
-          const offsetInBuf = Math.max(0, startAt - it.start);
+          const offsetInBuf = Math.max(0, startAt - it.start) * speed;
           src.start(audioBase + delay, offsetInBuf);
           scheduledSources.push(src);
         }
@@ -1679,6 +1699,8 @@
             const activeStart = active.start;
             const u = new SpeechSynthesisUtterance(targetLine.text);
             u.lang = 'ja-JP';
+            const lineSpeed = getLineSpeed(targetLine);
+            u.rate = lineSpeed;
             state.speakingLineId = targetLine.id;
             u.onend = () => {
               if (state.speakingLineId === targetLine.id) {
@@ -1687,7 +1709,7 @@
               if (!state.isPlaying) return;
               const nowT = playOffset + (performance.now() - playStartWall) / 1000;
               const actualDur = Math.max(0.4, nowT - activeStart);
-              targetLine.duration = actualDur;
+              targetLine.duration = actualDur * lineSpeed;
               playOffset = activeStart + actualDur;
               playStartWall = performance.now();
               const updated = computeTimeline();
@@ -1974,6 +1996,7 @@
           if (it.line.audioBuffer) {
             const src = offlineCtx.createBufferSource();
             src.buffer = it.line.audioBuffer;
+            src.playbackRate.value = getLineSpeed(it.line);
             src.connect(voiceGain);
             src.start(it.start);
           }
@@ -2126,7 +2149,9 @@
       if (!row) return;
       const el = row.querySelector('.audio-status');
       if (!el) return;
-      const dur = Math.max(0.5, line.audioBuffer ? line.audioBuffer.duration : line.duration);
+      const speed = getLineSpeed(line);
+      const rawDur = line.audioBuffer ? line.audioBuffer.duration : line.duration;
+      const dur = Math.max(0.3, rawDur / speed);
       el.className = 'audio-status' + (line.status === '完了' ? ' ready' : (line.status.includes('中') || line.status.includes('待機') ? ' loading' : ''));
       el.textContent = `${line.status} (${dur.toFixed(1)}s)`;
     }
@@ -3207,6 +3232,7 @@
         const statusCls = line.status === '完了' ? 'ready' : (line.status === '生成中...' ? 'loading' : '');
 
         const gapVal = Number.isFinite(line.gapAfter) ? line.gapAfter : state.gapSec;
+        const speedVal = getLineSpeed(line);
 
         const escapedText = line.text
           .replace(/&/g, '&amp;')
@@ -3221,6 +3247,10 @@
             <span>間</span>
             <input type="number" class="inp-gap" value="${gapVal}" min="0" max="10" step="0.05" />
           </div>
+          <div class="gap-cell speed-cell" title="このセリフの再生速度（0.5〜2.0倍）">
+            <span>速</span>
+            <input type="number" class="inp-speed" value="${speedVal}" min="0.5" max="2.0" step="0.05" />
+          </div>
           <div class="audio-status ${statusCls}">${line.status} (${it.dur.toFixed(1)}s)</div>
           <div class="row-actions">
             <button class="btn btn-sm btn-up" title="1つ上へ" ${idx === 0 ? 'disabled' : ''}>↑</button>
@@ -3234,6 +3264,15 @@
         row.querySelector('.inp-gap').oninput = e => {
           const v = parseFloat(e.target.value);
           line.gapAfter = Number.isFinite(v) ? Math.max(0, v) : 0;
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+          scheduleSaveProject();
+        };
+        row.querySelector('.inp-speed').oninput = e => {
+          const v = parseFloat(e.target.value);
+          line.speed = Number.isFinite(v) ? Math.min(2.0, Math.max(0.5, v)) : 1.0;
+          updateLineStatusBadge(line);
+          renderMultiTrackTimeline();
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
@@ -3598,6 +3637,13 @@
       renderFrame(state.currentTime);
       scheduleSaveProject();
     };
+    document.getElementById('speechSpeed').oninput = e => {
+      const v = parseFloat(e.target.value);
+      state.speechSpeed = Number.isFinite(v) ? Math.min(2.0, Math.max(0.5, v)) : 1.0;
+      renderScript();
+      renderFrame(state.currentTime);
+      scheduleSaveProject();
+    };
     document.getElementById('charScale').oninput = e => {
       state.charScale = parseFloat(e.target.value || '1');
       renderFrame(state.currentTime);
@@ -3726,8 +3772,9 @@
         subSize: state.subSize,
         subPos: state.subPos,
         gapSec: state.gapSec,
+        speechSpeed: state.speechSpeed,
         characters: state.characters.map(c => ({ ...c, imgClosed: null, imgOpen: null, imgClosedData: null, imgOpenData: null })),
-        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration, gapAfter: l.gapAfter }))
+        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration, gapAfter: l.gapAfter, speed: l.speed }))
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
@@ -3787,6 +3834,7 @@
         state.subSize = data.subSize || state.subSize;
         state.subPos = data.subPos || state.subPos;
         state.gapSec = data.gapSec ?? state.gapSec;
+        state.speechSpeed = data.speechSpeed ?? state.speechSpeed;
         if (data.characters) {
           const prevMap = new Map(state.characters.map(c => [c.id, c]));
           data.characters.forEach(c => {
@@ -3883,6 +3931,7 @@
       document.getElementById('subSize').value = state.subSize;
       document.getElementById('subPos').value = state.subPos;
       document.getElementById('gapSec').value = state.gapSec;
+      document.getElementById('speechSpeed').value = state.speechSpeed ?? 1.0;
       document.getElementById('charScale').value = state.charScale;
       document.getElementById('charDisplayMode').value = state.charDisplayMode;
     }
@@ -3917,6 +3966,7 @@
           subSize: state.subSize,
           subPos: state.subPos,
           gapSec: state.gapSec,
+          speechSpeed: state.speechSpeed,
           charScale: state.charScale,
           charDisplayMode: state.charDisplayMode,
           ttsProvider: document.getElementById('ttsProvider').value,
@@ -3926,6 +3976,7 @@
             text: l.text,
             duration: l.duration,
             gapAfter: l.gapAfter,
+            speed: l.speed,
             status: l.status
           }))
         };
@@ -4012,6 +4063,7 @@
           state.subSize = savedProj.subSize || 54;
           state.subPos = savedProj.subPos || 'bottom';
           state.gapSec = savedProj.gapSec ?? 0.25;
+          state.speechSpeed = savedProj.speechSpeed ?? 1.0;
           state.charScale = savedProj.charScale ?? 1.0;
           state.charDisplayMode = savedProj.charDisplayMode || 'auto';
           if (savedProj.ttsProvider) {
@@ -4164,6 +4216,7 @@
       state.subSize = 54;
       state.subPos = 'bottom';
       state.gapSec = 0.25;
+      state.speechSpeed = 1.0;
       state.charScale = 1.0;
       state.charDisplayMode = 'auto';
       state.currentTime = 0;
@@ -4365,6 +4418,7 @@
         text: l.text,
         duration: l.duration,
         gapAfter: l.gapAfter,
+        speed: l.speed,
         status: l.audioRaw ? '完了' : l.status,
         audioRaw: l.audioRaw ? l.audioRaw.slice(0) : null
       }));
@@ -4397,6 +4451,7 @@
           text: item.text,
           duration: item.duration || 2.5,
           gapAfter: item.gapAfter,
+          speed: item.speed,
           audioBuffer: null,
           audioRaw: item.audioRaw ? item.audioRaw.slice(0) : null,
           envelope: [],
