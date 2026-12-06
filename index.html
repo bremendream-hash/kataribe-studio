@@ -1163,6 +1163,107 @@
       return Number.isFinite(base) && base > 0 ? Math.min(2.0, Math.max(0.5, base)) : 1.0;
     }
 
+    function timeStretchAudioBuffer(srcBuf, speed) {
+      if (!srcBuf || Math.abs(speed - 1.0) < 0.005) return srcBuf;
+      const sr = srcBuf.sampleRate;
+      const inLen = srcBuf.length;
+      const nCh = srcBuf.numberOfChannels;
+
+      let winLen = Math.round(sr * 0.04);
+      if (winLen % 2 !== 0) winLen++;
+      const halfWin = winLen / 2;
+      const synHop = halfWin;
+      const anaHop = synHop * speed;
+      const tolerance = Math.round(sr * 0.015);
+
+      if (inLen <= winLen + tolerance) return srcBuf;
+
+      const win = new Float32Array(winLen);
+      for (let i = 0; i < winLen; i++) {
+        win[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / winLen));
+      }
+
+      const outLen = Math.max(winLen, Math.round(inLen / speed));
+      const outBuf = getAudioCtx().createBuffer(nCh, outLen, sr);
+      const inChs = [];
+      const outChs = [];
+      for (let c = 0; c < nCh; c++) {
+        inChs.push(srcBuf.getChannelData(c));
+        outChs.push(outBuf.getChannelData(c));
+      }
+      const refData = inChs[0];
+
+      // First frame at 0
+      for (let c = 0; c < nCh; c++) {
+        const inp = inChs[c];
+        const out = outChs[c];
+        const copyLen = Math.min(winLen, inLen, outLen);
+        for (let i = 0; i < copyLen; i++) {
+          out[i] += inp[i] * win[i];
+        }
+      }
+
+      let prevBestIn = 0;
+      let frameIdx = 1;
+      for (let outPos = synHop; outPos < outLen; outPos += synHop, frameIdx++) {
+        const nominalIn = Math.round(frameIdx * anaHop);
+        if (nominalIn >= inLen) break;
+
+        const refStart = prevBestIn + halfWin;
+        let bestIn = nominalIn;
+        if (refStart + halfWin <= inLen) {
+          const minIn = Math.max(0, nominalIn - tolerance);
+          const maxIn = Math.min(inLen - winLen, nominalIn + tolerance);
+          if (maxIn >= minIn) {
+            let bestScore = -Infinity;
+            const searchStep = 2;
+            const corrStep = 2;
+            for (let cand = minIn; cand <= maxIn; cand += searchStep) {
+              let dot = 0;
+              let energy = 1e-9;
+              for (let k = 0; k < halfWin; k += corrStep) {
+                const a = refData[refStart + k];
+                const b = refData[cand + k];
+                dot += a * b;
+                energy += b * b;
+              }
+              const score = dot / Math.sqrt(energy);
+              if (score > bestScore) {
+                bestScore = score;
+                bestIn = cand;
+              }
+            }
+          }
+        }
+        bestIn = Math.max(0, Math.min(inLen - 1, bestIn));
+        prevBestIn = bestIn;
+
+        const copyLen = Math.min(winLen, inLen - bestIn, outLen - outPos);
+        for (let c = 0; c < nCh; c++) {
+          const inp = inChs[c];
+          const out = outChs[c];
+          for (let i = 0; i < copyLen; i++) {
+            out[outPos + i] += inp[bestIn + i] * win[i];
+          }
+        }
+      }
+
+      return outBuf;
+    }
+
+    function getPlaybackBuffer(line) {
+      if (!line || !line.audioBuffer) return null;
+      const speed = getLineSpeed(line);
+      if (Math.abs(speed - 1.0) < 0.005) return line.audioBuffer;
+      if (line._stretchedBuffer && Math.abs((line._stretchedSpeed || 1.0) - speed) < 0.001) {
+        return line._stretchedBuffer;
+      }
+      const stretched = timeStretchAudioBuffer(line.audioBuffer, speed);
+      line._stretchedBuffer = stretched;
+      line._stretchedSpeed = speed;
+      return stretched;
+    }
+
     function getBgClipLen(c) {
       const start = Math.max(0, Number(c.trimStart) || 0);
       const end = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 0);
@@ -1601,14 +1702,12 @@
       for (const it of items) {
         if (it.end <= startAt) continue;
         if (it.line.audioBuffer) {
-          const speed = getLineSpeed(it.line);
           const src = ctxAudio.createBufferSource();
-          src.buffer = it.line.audioBuffer;
-          src.playbackRate.value = speed;
+          src.buffer = getPlaybackBuffer(it.line);
           src.connect(voiceGain);
 
           const delay = Math.max(0, it.start - startAt);
-          const offsetInBuf = Math.max(0, startAt - it.start) * speed;
+          const offsetInBuf = Math.max(0, startAt - it.start);
           src.start(audioBase + delay, offsetInBuf);
           scheduledSources.push(src);
         }
@@ -1995,8 +2094,7 @@
         for (const it of items) {
           if (it.line.audioBuffer) {
             const src = offlineCtx.createBufferSource();
-            src.buffer = it.line.audioBuffer;
-            src.playbackRate.value = getLineSpeed(it.line);
+            src.buffer = getPlaybackBuffer(it.line);
             src.connect(voiceGain);
             src.start(it.start);
           }
@@ -2252,6 +2350,8 @@
         const ctxAudio = getAudioCtx();
         const audioBuffer = await ctxAudio.decodeAudioData(arrayBuf);
         line.audioBuffer = audioBuffer;
+        line._stretchedBuffer = null;
+        line._stretchedSpeed = null;
         line.duration = audioBuffer.duration;
         line.envelope = buildEnvelope(audioBuffer);
         line.status = '完了';
@@ -3319,6 +3419,8 @@
             line.audioRaw = buf.slice(0);
             const audioBuffer = await getAudioCtx().decodeAudioData(buf);
             line.audioBuffer = audioBuffer;
+            line._stretchedBuffer = null;
+            line._stretchedSpeed = null;
             line.duration = audioBuffer.duration;
             line.envelope = buildEnvelope(audioBuffer);
             line.status = '完了';
