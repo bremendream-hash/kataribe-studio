@@ -1721,6 +1721,38 @@
     }
 
     // ===== Export MP4 / WebM =====
+    function waitForVideoFrame(vid, targetT, timeoutMs = 1500) {
+      return new Promise(resolve => {
+        if (!vid) return resolve();
+        const needSeek = Math.abs(vid.currentTime - targetT) > 0.03;
+        if (!needSeek && vid.readyState >= 2 && vid.videoWidth > 0) return resolve();
+        let done = false;
+        const cleanup = () => {
+          vid.removeEventListener('seeked', check);
+          vid.removeEventListener('loadeddata', check);
+          vid.removeEventListener('canplay', check);
+        };
+        const finish = () => {
+          if (done) return;
+          done = true;
+          cleanup();
+          resolve();
+        };
+        const check = () => {
+          if (vid.readyState >= 2 && vid.videoWidth > 0 && Math.abs(vid.currentTime - targetT) <= 0.05) {
+            finish();
+          }
+        };
+        vid.addEventListener('seeked', check);
+        vid.addEventListener('loadeddata', check);
+        vid.addEventListener('canplay', check);
+        setTimeout(finish, timeoutMs);
+        if (needSeek || vid.readyState < 2) {
+          try { vid.currentTime = targetT; } catch { finish(); }
+        }
+      });
+    }
+
     async function exportVideo() {
       const { total } = computeTimeline();
       if (total <= 0) return showToast('セリフがありません');
@@ -1808,15 +1840,7 @@
       state.currentTime = 0;
       const firstBg = getActiveBgClipAt(0);
       if (firstBg && firstBg.clip.video) {
-        await new Promise(resolve => {
-          const v = firstBg.clip.video;
-          if (Math.abs(v.currentTime - firstBg.videoTime) <= 0.03 && v.readyState >= 2) return resolve();
-          let done = false;
-          const fin = () => { if (!done) { done = true; v.removeEventListener('seeked', fin); resolve(); } };
-          v.addEventListener('seeked', fin, { once: true });
-          setTimeout(fin, 400);
-          try { v.currentTime = firstBg.videoTime; } catch { fin(); }
-        });
+        await waitForVideoFrame(firstBg.clip.video, firstBg.videoTime, 1500);
       }
       renderFrame(0);
       if (useScaled && expCtx) expCtx.drawImage(canvas, 0, 0, expW, expH);
@@ -2038,20 +2062,6 @@
           audioData.close();
         }
 
-        const seekVideoForFrame = (vid, targetT) => new Promise(resolve => {
-          if (!vid || Math.abs(vid.currentTime - targetT) <= 0.03) return resolve();
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            vid.removeEventListener('seeked', finish);
-            resolve();
-          };
-          vid.addEventListener('seeked', finish, { once: true });
-          setTimeout(finish, 90);
-          try { vid.currentTime = targetT; } catch { finish(); }
-        });
-
         const totalFrames = Math.max(1, Math.ceil(total * fps));
         const frameDurUs = Math.round(1_000_000 / fps);
         for (let i = 0; i < totalFrames; i++) {
@@ -2059,7 +2069,7 @@
           const t = i / fps;
           const activeBg = getActiveBgClipAt(t);
           if (activeBg && activeBg.clip.video) {
-            await seekVideoForFrame(activeBg.clip.video, activeBg.videoTime);
+            await waitForVideoFrame(activeBg.clip.video, activeBg.videoTime, i === 0 ? 1500 : 120);
           }
           renderFrame(t);
           if (useScaled && expCtx) {
