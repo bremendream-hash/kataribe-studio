@@ -992,6 +992,8 @@
           <button class="mt-tab" data-mode="script">📝 台本リスト</button>
         </div>
         <div class="mt-divider mt-edit-only"></div>
+        <button class="btn btn-sm mt-edit-only" id="btnUndo" title="直前の操作に戻す (Ctrl+Z / Cmd+Z)" disabled>↩️ 戻す</button>
+        <button class="btn btn-sm mt-edit-only" id="btnRedo" title="やり直す (Ctrl+Shift+Z / Ctrl+Y)" disabled>↪️ やり直す</button>
         <button class="btn btn-sm mt-edit-only" id="btnMtSplit" title="再生ヘッドの位置で選択中の動画・音素材を分割">✂️ 分割</button>
         <button class="btn btn-sm btn-danger mt-edit-only" id="btnMtDelete" title="選択中のクリップを削除">🗑️ 削除</button>
         <button class="btn btn-sm mt-edit-only" id="btnMtAddVideo" title="動画素材を追加">🎬 動画追加</button>
@@ -1148,6 +1150,108 @@
         }
       ]
     };
+
+    // ===== Undo / Redo History =====
+    const undoStack = [];
+    const redoStack = [];
+    const MAX_UNDO = 40;
+    let isRestoringUndo = false;
+
+    function updateUndoRedoButtons() {
+      const btnU = document.getElementById('btnUndo');
+      const btnR = document.getElementById('btnRedo');
+      if (btnU) btnU.disabled = undoStack.length === 0;
+      if (btnR) btnR.disabled = redoStack.length === 0;
+    }
+
+    function captureSnapshot() {
+      return {
+        aspect: state.aspect,
+        bgColor: state.bgColor,
+        bgVideoMuted: state.bgVideoMuted,
+        matchBgVideoDuration: state.matchBgVideoDuration,
+        bgVideoLoop: state.bgVideoLoop,
+        voiceVolume: state.voiceVolume,
+        bgmVolume: state.bgmVolume,
+        bgmFadeIn: state.bgmFadeIn,
+        bgmFadeOut: state.bgmFadeOut,
+        bgVideoVolume: state.bgVideoVolume,
+        subSize: state.subSize,
+        subPos: state.subPos,
+        gapSec: state.gapSec,
+        speechSpeed: state.speechSpeed,
+        charScale: state.charScale,
+        charDisplayMode: state.charDisplayMode,
+        selectedClip: state.selectedClip ? { ...state.selectedClip } : null,
+        lines: state.lines.map(l => ({ ...l })),
+        bgClips: state.bgClips.map(c => ({ ...c })),
+        audioClips: state.audioClips.map(ac => ({ ...ac }))
+      };
+    }
+
+    function restoreSnapshot(snap) {
+      if (!snap) return;
+      isRestoringUndo = true;
+      try {
+        if (state.isPlaying) stopPlayback();
+        state.aspect = snap.aspect;
+        state.bgColor = snap.bgColor;
+        state.bgVideoMuted = snap.bgVideoMuted;
+        state.matchBgVideoDuration = snap.matchBgVideoDuration;
+        state.bgVideoLoop = snap.bgVideoLoop;
+        state.voiceVolume = snap.voiceVolume;
+        state.bgmVolume = snap.bgmVolume;
+        state.bgmFadeIn = snap.bgmFadeIn;
+        state.bgmFadeOut = snap.bgmFadeOut;
+        state.bgVideoVolume = snap.bgVideoVolume;
+        state.subSize = snap.subSize;
+        state.subPos = snap.subPos;
+        state.gapSec = snap.gapSec;
+        state.speechSpeed = snap.speechSpeed;
+        state.charScale = snap.charScale;
+        state.charDisplayMode = snap.charDisplayMode;
+        state.selectedClip = snap.selectedClip ? { ...snap.selectedClip } : null;
+        state.lines = snap.lines.map(l => ({ ...l }));
+        state.bgClips = snap.bgClips.map(c => ({ ...c }));
+        state.audioClips = snap.audioClips.map(ac => ({ ...ac }));
+
+        applySettingsToUI();
+        renderBgClips();
+        updateBgVideoInfo();
+        renderScript();
+        renderFrame(state.currentTime);
+        scheduleSaveProject();
+        scheduleSaveMedia();
+      } finally {
+        isRestoringUndo = false;
+      }
+    }
+
+    function pushUndoState(snap = null) {
+      if (isRestoringUndo) return;
+      undoStack.push(snap || captureSnapshot());
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      redoStack.length = 0;
+      updateUndoRedoButtons();
+    }
+
+    function performUndo() {
+      if (undoStack.length === 0) return;
+      const prev = undoStack.pop();
+      redoStack.push(captureSnapshot());
+      restoreSnapshot(prev);
+      updateUndoRedoButtons();
+      showToast('直前の操作に戻しました');
+    }
+
+    function performRedo() {
+      if (redoStack.length === 0) return;
+      const next = redoStack.pop();
+      undoStack.push(captureSnapshot());
+      restoreSnapshot(next);
+      updateUndoRedoButtons();
+      showToast('操作をやり直しました');
+    }
 
     // ===== Audio Context =====
     let audioCtx = null;
@@ -2753,6 +2857,7 @@
         const origTrimEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : c.duration;
         const origMaxEnd = Number.isFinite(c.maxTrimEnd) ? c.maxTrimEnd : c.duration;
         const splitPoint = origTrimStart + offset;
+        pushUndoState();
 
         if (c.type === 'image') {
           const remain = Math.max(0.2, len - offset);
@@ -2834,6 +2939,7 @@
         const origMaxEnd = Number.isFinite(ac.maxTrimEnd) ? ac.maxTrimEnd : ac.duration;
         const splitPoint = origTrimStart + offset;
         const origFo = ac.fadeOut ?? 0;
+        pushUndoState();
         ac.trimEnd = splitPoint;
         ac.maxTrimEnd = splitPoint;
         ac.fadeOut = 0;
@@ -2871,14 +2977,10 @@
       if (sel.type === 'video') {
         const idx = state.bgClips.findIndex(c => c.id === sel.id);
         if (idx !== -1) {
+          pushUndoState();
           const [removed] = state.bgClips.splice(idx, 1);
           if (removed?.video) {
             removed.video.pause();
-            URL.revokeObjectURL(removed.video.src);
-          }
-          if (removed?.img?.src) {
-            const usedElsewhere = state.bgClips.some(x => x.img && x.img.src === removed.img.src);
-            if (!usedElsewhere) URL.revokeObjectURL(removed.img.src);
           }
           state.selectedClip = null;
           renderBgClips();
@@ -2891,6 +2993,7 @@
       } else if (sel.type === 'audio') {
         const idx = state.audioClips.findIndex(a => a.id === sel.id);
         if (idx !== -1) {
+          pushUndoState();
           state.audioClips.splice(idx, 1);
           state.selectedClip = null;
           renderMultiTrackTimeline();
@@ -2903,6 +3006,7 @@
           showToast('セリフは最低1行必要です');
           return;
         }
+        pushUndoState();
         state.lines = state.lines.filter(l => l.id !== sel.id);
         state.selectedClip = null;
         renderScript();
@@ -2998,6 +3102,7 @@
         if (leftH) {
           leftH.onpointerdown = e => {
             e.stopPropagation();
+            const dragUndoSnap = captureSnapshot();
             state.selectedClip = { type: 'video', id: c.id };
             updateMtSelectedControls();
             clipEl.classList.add('selected');
@@ -3005,9 +3110,11 @@
             const origStart = Number(c.trimStart) || 0;
             const origEnd = Number.isFinite(c.trimEnd) ? c.trimEnd : (c.duration || 10);
             const minStart = Number(c.minTrimStart) || 0;
+            let changed = false;
             const onMove = ev => {
               const dt = (ev.clientX - startX) / px;
               const nextStart = Math.max(minStart, Math.min(origEnd - 0.2, origStart + dt));
+              if (Math.abs(nextStart - origStart) > 0.001) changed = true;
               const appliedDt = nextStart - origStart;
               c.trimStart = nextStart;
               const newLen = Math.max(0.2, origEnd - nextStart);
@@ -3019,6 +3126,7 @@
             const onUp = () => {
               window.removeEventListener('pointermove', onMove);
               window.removeEventListener('pointerup', onUp);
+              if (changed) pushUndoState(dragUndoSnap);
               renderBgClips();
               updateBgVideoInfo();
               renderMultiTrackTimeline();
@@ -3032,6 +3140,7 @@
 
         rightH.onpointerdown = e => {
           e.stopPropagation();
+          const dragUndoSnap = captureSnapshot();
           state.selectedClip = { type: 'video', id: c.id };
           updateMtSelectedControls();
           clipEl.classList.add('selected');
@@ -3041,9 +3150,11 @@
           const maxEnd = isImg
             ? Infinity
             : (Number.isFinite(c.maxTrimEnd) ? c.maxTrimEnd : ((Number.isFinite(c.duration) && c.duration > 0) ? c.duration : origEnd));
+          let changed = false;
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
             const nextEnd = Math.max(origStart + 0.2, Math.min(maxEnd, origEnd + dt));
+            if (Math.abs(nextEnd - origEnd) > 0.001) changed = true;
             c.trimEnd = nextEnd;
             if (isImg) c.duration = nextEnd;
             const newLen = Math.max(0.2, nextEnd - origStart);
@@ -3054,6 +3165,7 @@
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            if (changed) pushUndoState(dragUndoSnap);
             renderBgClips();
             updateBgVideoInfo();
             renderMultiTrackTimeline();
@@ -3117,6 +3229,7 @@
               const curIdx = state.bgClips.findIndex(x => x.id === c.id);
               let insertAt = targetInsertIdx;
               if (curIdx !== -1 && insertAt !== curIdx && insertAt !== curIdx + 1) {
+                pushUndoState();
                 const [item] = state.bgClips.splice(curIdx, 1);
                 if (insertAt > curIdx) insertAt--;
                 state.bgClips.splice(insertAt, 0, item);
@@ -3221,6 +3334,7 @@
               const curIdx = state.lines.findIndex(l => l.id === line.id);
               let insertAt = targetInsertIdx;
               if (curIdx !== -1 && insertAt !== curIdx && insertAt !== curIdx + 1) {
+                pushUndoState();
                 const [movedLine] = state.lines.splice(curIdx, 1);
                 if (insertAt > curIdx) insertAt--;
                 state.lines.splice(insertAt, 0, movedLine);
@@ -3280,6 +3394,7 @@
 
         leftH.onpointerdown = e => {
           e.stopPropagation();
+          const dragUndoSnap = captureSnapshot();
           state.selectedClip = { type: 'audio', id: ac.id };
           updateMtSelectedControls();
           const startX = e.clientX;
@@ -3287,11 +3402,13 @@
           const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
           const origStartTime = Number(ac.startTime) || 0;
           const minStart = Number(ac.minTrimStart) || 0;
+          let changed = false;
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
             const maxDt = origTrimEnd - origTrimStart - 0.15;
             const minDt = Math.max(minStart - origTrimStart, -origStartTime);
             const clampedDt = Math.max(minDt, Math.min(maxDt, dt));
+            if (Math.abs(clampedDt) > 0.001) changed = true;
             ac.trimStart = origTrimStart + clampedDt;
             ac.startTime = Math.max(0, origStartTime + clampedDt);
             renderMultiTrackTimeline();
@@ -3300,6 +3417,7 @@
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            if (changed) pushUndoState(dragUndoSnap);
             scheduleSaveMedia();
           };
           window.addEventListener('pointermove', onMove);
@@ -3308,21 +3426,26 @@
 
         rightH.onpointerdown = e => {
           e.stopPropagation();
+          const dragUndoSnap = captureSnapshot();
           state.selectedClip = { type: 'audio', id: ac.id };
           updateMtSelectedControls();
           const startX = e.clientX;
           const origTrimStart = Number(ac.trimStart) || 0;
           const origTrimEnd = Number.isFinite(ac.trimEnd) ? ac.trimEnd : ac.duration;
           const maxEnd = Number.isFinite(ac.maxTrimEnd) ? ac.maxTrimEnd : (ac.duration || origTrimEnd);
+          let changed = false;
           const onMove = ev => {
             const dt = (ev.clientX - startX) / px;
-            ac.trimEnd = Math.max(origTrimStart + 0.15, Math.min(maxEnd, origTrimEnd + dt));
+            const nextEnd = Math.max(origTrimStart + 0.15, Math.min(maxEnd, origTrimEnd + dt));
+            if (Math.abs(nextEnd - origTrimEnd) > 0.001) changed = true;
+            ac.trimEnd = nextEnd;
             renderMultiTrackTimeline();
             renderFrame(state.currentTime);
           };
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            if (changed) pushUndoState(dragUndoSnap);
             scheduleSaveMedia();
           };
           window.addEventListener('pointermove', onMove);
@@ -3332,6 +3455,7 @@
         clipEl.onpointerdown = e => {
           if (e.target.classList.contains('mt-trim-handle')) return;
           e.stopPropagation();
+          const dragUndoSnap = captureSnapshot();
           state.selectedClip = { type: 'audio', id: ac.id };
           updateMtSelectedControls();
           const startX = e.clientX;
@@ -3367,6 +3491,7 @@
             if (ghost) ghost.remove();
             clipEl.classList.remove('dragging-source');
             if (moved) {
+              pushUndoState(dragUndoSnap);
               scheduleSaveMedia();
             } else {
               seekTimelineToClientX(e.clientX);
@@ -3396,6 +3521,24 @@
         };
       });
 
+      document.getElementById('btnUndo').onclick = performUndo;
+      document.getElementById('btnRedo').onclick = performRedo;
+      document.addEventListener('keydown', e => {
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) {
+          return;
+        }
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          performUndo();
+        } else if ((k === 'z' && e.shiftKey) || k === 'y') {
+          e.preventDefault();
+          performRedo();
+        }
+      });
+
       document.getElementById('btnMtSplit').onclick = splitSelectedClipAtPlayhead;
       document.getElementById('btnMtDelete').onclick = deleteSelectedClip;
       document.getElementById('btnMtAddVideo').onclick = () => document.getElementById('bgVideoInput').click();
@@ -3403,6 +3546,7 @@
       document.getElementById('imageClipInput').onchange = async e => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
+        pushUndoState();
         for (const f of files) {
           await addImageClipFromFile(f);
         }
@@ -3414,6 +3558,7 @@
       document.getElementById('audioClipInput').onchange = async e => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
+        pushUndoState();
         for (const f of files) {
           await addAudioClipFromFile(f);
         }
@@ -3433,12 +3578,15 @@
       document.getElementById('btnMtZoomOut').onclick = () => applyZoomPct(Math.round(((state.pxPerSec || 50) / 50) * 100) - 5);
       document.getElementById('btnMtZoomIn').onclick = () => applyZoomPct(Math.round(((state.pxPerSec || 50) / 50) * 100) + 5);
 
-      document.getElementById('mtImageDur').oninput = e => {
+      const mtImgDurEl = document.getElementById('mtImageDur');
+      mtImgDurEl.onfocus = () => { mtImgDurEl._undoSaved = false; };
+      mtImgDurEl.oninput = e => {
         if (!state.selectedClip || state.selectedClip.type !== 'video') return;
         const ic = state.bgClips.find(i => i.id === state.selectedClip.id && i.type === 'image');
         if (!ic) return;
         const v = parseFloat(e.target.value);
         if (!Number.isFinite(v)) return;
+        if (!mtImgDurEl._undoSaved) { mtImgDurEl._undoSaved = true; pushUndoState(); }
         const dur = Math.max(0.2, v);
         ic.trimStart = 0;
         ic.trimEnd = dur;
@@ -3453,6 +3601,7 @@
         if (!state.selectedClip || state.selectedClip.type !== 'video') return;
         const ic = state.bgClips.find(i => i.id === state.selectedClip.id && i.type === 'image');
         if (!ic) return;
+        pushUndoState();
         ic.fitMode = e.target.value;
         renderFrame(state.currentTime);
         scheduleSaveMedia();
@@ -3461,6 +3610,7 @@
         if (!state.selectedClip || state.selectedClip.type !== 'video') return;
         const ic = state.bgClips.find(i => i.id === state.selectedClip.id && i.type === 'image');
         if (!ic) return;
+        pushUndoState();
         ic.hideChar = e.target.checked;
         renderFrame(state.currentTime);
         scheduleSaveMedia();
@@ -3602,26 +3752,34 @@
 
         row.querySelector('.btn-unison').onclick = () => {
           if (idx === 0) return;
+          pushUndoState();
           line.unison = !line.unison;
           renderScript();
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
         row.querySelector('.btn-hide-char').onclick = () => {
+          pushUndoState();
           line.hideChar = !line.hideChar;
           renderScript();
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
 
-        row.querySelector('.inp-gap').oninput = e => {
+        const inpGap = row.querySelector('.inp-gap');
+        inpGap.onfocus = () => { inpGap._undoSaved = false; };
+        inpGap.oninput = e => {
+          if (!inpGap._undoSaved) { inpGap._undoSaved = true; pushUndoState(); }
           const v = parseFloat(e.target.value);
           line.gapAfter = Number.isFinite(v) ? Math.max(0, v) : 0;
           renderMultiTrackTimeline();
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
-        row.querySelector('.inp-speed').oninput = e => {
+        const inpSpeed = row.querySelector('.inp-speed');
+        inpSpeed.onfocus = () => { inpSpeed._undoSaved = false; };
+        inpSpeed.oninput = e => {
+          if (!inpSpeed._undoSaved) { inpSpeed._undoSaved = true; pushUndoState(); }
           const v = parseFloat(e.target.value);
           line.speed = Number.isFinite(v) ? Math.min(2.0, Math.max(0.5, v)) : 1.0;
           updateLineStatusBadge(line);
@@ -3631,6 +3789,7 @@
         };
         row.querySelector('.btn-up').onclick = () => {
           if (idx <= 0) return;
+          pushUndoState();
           const tmp = state.lines[idx - 1];
           state.lines[idx - 1] = state.lines[idx];
           state.lines[idx] = tmp;
@@ -3640,6 +3799,7 @@
         };
         row.querySelector('.btn-down').onclick = () => {
           if (idx >= state.lines.length - 1) return;
+          pushUndoState();
           const tmp = state.lines[idx + 1];
           state.lines[idx + 1] = state.lines[idx];
           state.lines[idx] = tmp;
@@ -3648,13 +3808,17 @@
           scheduleSaveProject();
         };
         row.querySelector('.sel-char').onchange = e => {
+          pushUndoState();
           line.charId = e.target.value;
           if (line.status === '完了') line.status = '要再生成';
           renderScript();
           renderFrame(state.currentTime);
           scheduleSaveProject();
         };
-        row.querySelector('.inp-text').oninput = e => {
+        const inpText = row.querySelector('.inp-text');
+        inpText.onfocus = () => { inpText._undoSaved = false; };
+        inpText.oninput = e => {
+          if (!inpText._undoSaved) { inpText._undoSaved = true; pushUndoState(); }
           line.text = e.target.value;
           if (line.status === '完了') {
             line.status = '要再生成';
@@ -3668,6 +3832,7 @@
           const file = e.target.files[0];
           if (!file) return;
           try {
+            pushUndoState();
             const buf = await file.arrayBuffer();
             line.audioRaw = buf.slice(0);
             const audioBuffer = await getAudioCtx().decodeAudioData(buf);
@@ -3687,6 +3852,7 @@
           }
         };
         row.querySelector('.btn-del').onclick = () => {
+          pushUndoState();
           state.lines = state.lines.filter(l => l.id !== line.id);
           renderScript();
           renderFrame(state.currentTime);
@@ -3786,6 +3952,7 @@
         `;
         card.querySelector('.btn-clip-up').onclick = () => {
           if (idx <= 0) return;
+          pushUndoState();
           const tmp = state.bgClips[idx - 1];
           state.bgClips[idx - 1] = state.bgClips[idx];
           state.bgClips[idx] = tmp;
@@ -3796,6 +3963,7 @@
         };
         card.querySelector('.btn-clip-down').onclick = () => {
           if (idx >= state.bgClips.length - 1) return;
+          pushUndoState();
           const tmp = state.bgClips[idx + 1];
           state.bgClips[idx + 1] = state.bgClips[idx];
           state.bgClips[idx] = tmp;
@@ -3805,13 +3973,9 @@
           scheduleSaveMedia();
         };
         card.querySelector('.btn-clip-del').onclick = () => {
+          pushUndoState();
           if (c.video) {
             c.video.pause();
-            URL.revokeObjectURL(c.video.src);
-          }
-          if (c.img?.src) {
-            const usedElsewhere = state.bgClips.some(x => x.id !== c.id && x.img && x.img.src === c.img.src);
-            if (!usedElsewhere) URL.revokeObjectURL(c.img.src);
           }
           state.bgClips = state.bgClips.filter(x => x.id !== c.id);
           renderBgClips();
@@ -3821,6 +3985,7 @@
         };
         if (isImg) {
           card.querySelector('.inp-img-dur').onchange = e => {
+            pushUndoState();
             let v = parseFloat(e.target.value);
             if (!Number.isFinite(v)) v = 3.0;
             const dur = Math.max(0.2, v);
@@ -3834,6 +3999,7 @@
           };
         } else {
           card.querySelector('.inp-trim-start').onchange = e => {
+            pushUndoState();
             let v = parseFloat(e.target.value);
             if (!Number.isFinite(v)) v = 0;
             c.trimStart = Math.max(0, Math.min(v, (c.trimEnd || c.duration) - 0.1));
@@ -3843,6 +4009,7 @@
             scheduleSaveMedia();
           };
           card.querySelector('.inp-trim-end').onchange = e => {
+            pushUndoState();
             let v = parseFloat(e.target.value);
             if (!Number.isFinite(v)) v = c.duration;
             c.trimEnd = Math.min(c.duration, Math.max(v, (c.trimStart || 0) + 0.1));
@@ -3912,6 +4079,7 @@
     document.getElementById('bgVideoInput').onchange = async e => {
       const files = Array.from(e.target.files || []);
       if (files.length === 0) return;
+      pushUndoState();
       for (const f of files) {
         await addBgClipFromFile(f);
       }
@@ -3920,6 +4088,7 @@
       showToast(`${files.length}本の背景動画を追加しました`);
     };
     document.getElementById('bgVideoMute').onchange = e => {
+      pushUndoState();
       state.bgVideoMuted = e.target.checked;
       state.bgClips.forEach(c => {
         if (!c.video) return;
@@ -3932,22 +4101,24 @@
       scheduleSaveProject();
     };
     document.getElementById('matchBgVideoDur').onchange = e => {
+      pushUndoState();
       state.matchBgVideoDuration = e.target.checked;
       renderFrame(state.currentTime);
       scheduleSaveProject();
     };
     document.getElementById('bgVideoLoop').onchange = e => {
+      pushUndoState();
       state.bgVideoLoop = e.target.checked;
       renderFrame(state.currentTime);
       scheduleSaveProject();
     };
     document.getElementById('btnClearBgMedia').onclick = () => {
+      pushUndoState();
       state.bgImage = null;
       state.bgImageBlob = null;
       state.bgClips.forEach(c => {
         if (c.video) {
           c.video.pause();
-          URL.revokeObjectURL(c.video.src);
         }
       });
       state.bgClips = [];
@@ -4066,6 +4237,7 @@
     };
 
     document.getElementById('btnAddLine').onclick = () => {
+      pushUndoState();
       let nextCharId = state.characters[0]?.id || '';
       if (state.characters.length > 1 && state.lines.length > 0) {
         const prevCharId = state.lines[state.lines.length - 1].charId;
@@ -4885,6 +5057,8 @@
           duration: item.duration || 2.5,
           gapAfter: item.gapAfter,
           speed: item.speed,
+          unison: !!item.unison,
+          hideChar: !!item.hideChar,
           audioBuffer: null,
           audioRaw: item.audioRaw ? item.audioRaw.slice(0) : null,
           envelope: [],
@@ -4902,6 +5076,7 @@
         newLines.push(lineObj);
       }
 
+      pushUndoState();
       if (type === 'intro') {
         state.lines.unshift(...newLines);
         state.activeLineId = newLines[0].id;
