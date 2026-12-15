@@ -555,13 +555,18 @@
     }
     .script-row {
       display: grid;
-      grid-template-columns: 28px 115px 1fr 68px 68px 94px 206px;
+      grid-template-columns: 28px 115px 1fr 68px 68px 94px 270px;
       gap: 6px;
       align-items: center;
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 6px 10px;
+    }
+    .btn.toggle-on {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: var(--accent);
+      color: #e0f2fe;
     }
     textarea.inp-text {
       resize: vertical;
@@ -1329,18 +1334,29 @@
 
     function computeTimeline() {
       let t = 0;
+      let lastGroupStart = 0;
+      let groupNextT = 0;
       const items = [];
-      for (const line of state.lines) {
-        const start = t;
+      for (let i = 0; i < state.lines.length; i++) {
+        const line = state.lines[i];
+        const isUnison = !!line.unison && i > 0;
+        const start = isUnison ? lastGroupStart : t;
         const speed = getLineSpeed(line);
         const rawDur = line.audioBuffer ? line.audioBuffer.duration : line.duration;
         const dur = Math.max(0.3, rawDur / speed);
         const end = start + dur;
         const gap = Number.isFinite(line.gapAfter) ? Math.max(0, line.gapAfter) : state.gapSec;
         items.push({ line, start, end, dur, gap });
-        t = end + gap;
+        if (isUnison) {
+          groupNextT = Math.max(groupNextT, end + gap);
+          t = groupNextT;
+        } else {
+          lastGroupStart = start;
+          groupNextT = end + gap;
+          t = groupNextT;
+        }
       }
-      let total = items.length ? items[items.length - 1].end : 0;
+      let total = items.reduce((m, it) => Math.max(m, it.end), 0);
       const bgTotal = getTotalBgClipsDuration();
       if (state.matchBgVideoDuration && bgTotal > 0) {
         total = Math.max(total, bgTotal);
@@ -1517,18 +1533,21 @@
       }
 
       const { items, total } = computeTimeline();
-      const activeItem = items.find(it => timeSec >= it.start && timeSec <= it.end);
+      const activeItems = items.filter(it => timeSec >= it.start && timeSec <= it.end);
+      const activeItem = activeItems[0] || null;
 
       // Character(s)
       const activeChar = activeItem
         ? state.characters.find(c => c.id === activeItem.line.charId) || state.characters[0]
         : state.characters[0];
+      const hideChar = activeItems.some(it => it.line.hideChar);
 
       const showAll = state.charDisplayMode === 'all' || (state.charDisplayMode === 'auto' && state.aspect === '16:9');
       const drawSingleChar = (c, overrideX = null) => {
-        const isSpeakingChar = activeItem && activeChar && c.id === activeChar.id;
-        const localT = isSpeakingChar ? (timeSec - activeItem.start) : 0;
-        const mouth = isSpeakingChar ? getLipOpenAmount(activeItem.line, localT) : 0;
+        const speakingIt = activeItems.find(it => it.line.charId === c.id);
+        const isSpeakingChar = !!speakingIt;
+        const localT = isSpeakingChar ? (timeSec - speakingIt.start) : 0;
+        const mouth = isSpeakingChar ? getLipOpenAmount(speakingIt.line, localT) : 0;
         const cx = W * (overrideX !== null ? overrideX : c.x);
         const cy = H * c.y;
         const img = (mouth > 0.18 && c.imgOpen) ? c.imgOpen : c.imgClosed;
@@ -1550,12 +1569,14 @@
         ctx.restore();
       };
 
-      if (showAll) {
-        state.characters.filter(c => !activeChar || c.id !== activeChar.id).forEach(c => drawSingleChar(c));
-        if (activeChar) drawSingleChar(activeChar);
-      } else if (activeChar) {
-        const useCenter = state.charDisplayMode === 'auto' && state.aspect === '9:16';
-        drawSingleChar(activeChar, useCenter ? 0.5 : null);
+      if (!hideChar) {
+        if (showAll) {
+          state.characters.filter(c => !activeChar || c.id !== activeChar.id).forEach(c => drawSingleChar(c));
+          if (activeChar) drawSingleChar(activeChar);
+        } else if (activeChar) {
+          const useCenter = state.charDisplayMode === 'auto' && state.aspect === '9:16';
+          drawSingleChar(activeChar, useCenter ? 0.5 : null);
+        }
       }
 
       // Inserted Image Clips (Scene Transition / End Card)
@@ -1578,14 +1599,19 @@
       }
 
       // Subtitle
-      if (activeItem && activeItem.line.text.trim()) {
+      const subTexts = [];
+      for (const it of activeItems) {
+        const txt = (it.line.text || '').trim();
+        if (txt && !subTexts.includes(txt)) subTexts.push(txt);
+      }
+      if (subTexts.length > 0) {
         const fontSize = state.subSize * (state.aspect === '9:16' ? 1 : 0.95);
         ctx.font = `900 ${fontSize}px "Noto Sans JP", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
         const maxWidth = W * 0.86;
-        const wrapped = wrapText(ctx, activeItem.line.text, maxWidth);
+        const wrapped = wrapText(ctx, subTexts.join('\n'), maxWidth);
         const lineHeight = fontSize * 1.35;
         const totalH = wrapped.length * lineHeight;
 
@@ -3112,9 +3138,20 @@
         clipEl.className = 'mt-clip' + (isSel ? ' selected' : '');
         clipEl.style.left = `${it.start * px}px`;
         clipEl.style.width = `${Math.max(18, it.dur * px)}px`;
+        const groupPeers = items.filter(o => Math.abs(o.start - it.start) < 0.001);
+        if (groupPeers.length > 1) {
+          const laneIdx = groupPeers.indexOf(it);
+          const laneCount = groupPeers.length;
+          const h = Math.max(12, Math.floor(30 / laneCount));
+          clipEl.style.top = `${3 + laneIdx * h}px`;
+          clipEl.style.bottom = 'auto';
+          clipEl.style.height = `${h - 1}px`;
+          clipEl.style.fontSize = '10px';
+        }
         clipEl.style.background = char ? `${char.color}33` : '#334155';
         clipEl.style.borderColor = char ? char.color : '#64748b';
-        clipEl.textContent = `${idx + 1}. ${line.text}`;
+        const badges = `${line.unison && idx > 0 ? '🎵' : ''}${line.hideChar ? '🙈' : ''}`;
+        clipEl.textContent = `${idx + 1}.${badges ? badges + ' ' : ' '}${line.text}`;
         clipEl.title = `${idx + 1}. ${line.text} (クリックで頭出し / ドラッグで順番入替)`;
 
         clipEl.onpointerdown = e => {
@@ -3646,6 +3683,8 @@
           </div>
           <div class="audio-status ${statusCls}">${line.status} (${it.dur.toFixed(1)}s)</div>
           <div class="row-actions">
+            <button class="btn btn-sm btn-unison ${line.unison && idx > 0 ? 'toggle-on' : ''}" title="前のセリフと同時再生（ユニゾン）" ${idx === 0 ? 'disabled' : ''}>🎵</button>
+            <button class="btn btn-sm btn-hide-char ${line.hideChar ? 'toggle-on' : ''}" title="このセリフ中はキャラ立ち絵を非表示にする">🙈</button>
             <button class="btn btn-sm btn-up" title="1つ上へ" ${idx === 0 ? 'disabled' : ''}>↑</button>
             <button class="btn btn-sm btn-down" title="1つ下へ" ${idx === items.length - 1 ? 'disabled' : ''}>↓</button>
             <button class="btn btn-sm btn-gen" title="この行の音声を生成">🎙️</button>
@@ -3653,6 +3692,20 @@
             <button class="btn btn-sm btn-danger btn-del" title="削除">✕</button>
           </div>
         `;
+
+        row.querySelector('.btn-unison').onclick = () => {
+          if (idx === 0) return;
+          line.unison = !line.unison;
+          renderScript();
+          renderFrame(state.currentTime);
+          scheduleSaveProject();
+        };
+        row.querySelector('.btn-hide-char').onclick = () => {
+          line.hideChar = !line.hideChar;
+          renderScript();
+          renderFrame(state.currentTime);
+          scheduleSaveProject();
+        };
 
         row.querySelector('.inp-gap').oninput = e => {
           const v = parseFloat(e.target.value);
@@ -4196,7 +4249,7 @@
         gapSec: state.gapSec,
         speechSpeed: state.speechSpeed,
         characters: state.characters.map(c => ({ ...c, imgClosed: null, imgOpen: null, imgClosedData: null, imgOpenData: null })),
-        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration, gapAfter: l.gapAfter, speed: l.speed }))
+        lines: state.lines.map(l => ({ id: l.id, charId: l.charId, text: l.text, duration: l.duration, gapAfter: l.gapAfter, speed: l.speed, unison: !!l.unison, hideChar: !!l.hideChar }))
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
@@ -4401,6 +4454,8 @@
             duration: l.duration,
             gapAfter: l.gapAfter,
             speed: l.speed,
+            unison: !!l.unison,
+            hideChar: !!l.hideChar,
             status: l.status
           }))
         };
@@ -4861,6 +4916,8 @@
         duration: l.duration,
         gapAfter: l.gapAfter,
         speed: l.speed,
+        unison: !!l.unison,
+        hideChar: !!l.hideChar,
         status: l.audioRaw ? '完了' : l.status,
         audioRaw: l.audioRaw ? l.audioRaw.slice(0) : null
       }));
