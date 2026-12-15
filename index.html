@@ -1510,7 +1510,7 @@
         ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
       } else if (activeBg && activeBg.clip.video) {
         const vid = activeBg.clip.video;
-        if (!state.isPlaying && !state.isExporting && Math.abs(vid.currentTime - activeBg.videoTime) > 0.08) {
+        if (!state.isPlaying && !state.isExporting && vid.readyState >= 1 && !vid.seeking && Math.abs(vid.currentTime - activeBg.videoTime) > 0.08) {
           try { vid.currentTime = activeBg.videoTime; } catch {}
         }
         if (vid.readyState >= 2 && vid.videoWidth > 0) {
@@ -1701,18 +1701,21 @@
         state.bgClips.forEach(c => {
           if (c.id !== clip.id && c.video) c.video.pause();
         });
+        if (vid.readyState < 1) {
+          return;
+        }
         state._playingBgClipId = clip.id;
         ensureBgClipAudio(vid, ctxAudio, destNode);
         try { vid.currentTime = videoTime; } catch {}
         if (!ended) vid.play().catch(() => {});
       } else if (ended) {
         if (!vid.paused) vid.pause();
-        if (Math.abs(vid.currentTime - videoTime) > 0.08) {
+        if (!vid.seeking && Math.abs(vid.currentTime - videoTime) > 0.08) {
           try { vid.currentTime = videoTime; } catch {}
         }
       } else {
-        if (vid.paused) vid.play().catch(() => {});
-        if (Math.abs(vid.currentTime - videoTime) > 0.45) {
+        if (vid.paused && !vid.seeking) vid.play().catch(() => {});
+        if (!vid.seeking && Math.abs(vid.currentTime - videoTime) > 0.45) {
           try { vid.currentTime = videoTime; } catch {}
         }
       }
@@ -2785,7 +2788,8 @@
         c.maxTrimEnd = splitPoint;
 
         const vid2 = document.createElement('video');
-        vid2.src = URL.createObjectURL(c.blob);
+        vid2.preload = 'auto';
+        vid2.src = c.blob ? URL.createObjectURL(c.blob) : (c.video?.src || '');
         vid2.loop = false;
         vid2.playsInline = true;
         vid2.muted = state.bgVideoMuted;
@@ -2799,6 +2803,10 @@
           trimEnd: origTrimEnd,
           minTrimStart: splitPoint,
           maxTrimEnd: origMaxEnd
+        };
+        vid2.onloadeddata = () => {
+          try { vid2.currentTime = c2.trimStart; } catch {}
+          if (!state.isPlaying) renderFrame(state.currentTime);
         };
         vid2.onseeked = () => { if (!state.isPlaying) renderFrame(state.currentTime); };
         vid2.load();
