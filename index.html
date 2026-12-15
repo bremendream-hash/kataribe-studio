@@ -934,6 +934,9 @@
               </select>
             </div>
           </div>
+          <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px;">
+            <input type="checkbox" id="hideCharAfterLastLine" style="width:auto;" /> ED（最後のセリフ終了後）はキャラを非表示
+          </label>
         </div>
 
         <div class="group">
@@ -1084,6 +1087,7 @@
       speechSpeed: 1.0,
       charScale: 1.0,
       charDisplayMode: 'auto',
+      hideCharAfterLastLine: false,
       isPlaying: false,
       isExporting: false,
       currentTime: 0,
@@ -1182,6 +1186,7 @@
         speechSpeed: state.speechSpeed,
         charScale: state.charScale,
         charDisplayMode: state.charDisplayMode,
+        hideCharAfterLastLine: state.hideCharAfterLastLine,
         selectedClip: state.selectedClip ? { ...state.selectedClip } : null,
         lines: state.lines.map(l => ({ ...l })),
         bgClips: state.bgClips.map(c => ({ ...c })),
@@ -1210,6 +1215,7 @@
         state.speechSpeed = snap.speechSpeed;
         state.charScale = snap.charScale;
         state.charDisplayMode = snap.charDisplayMode;
+        state.hideCharAfterLastLine = snap.hideCharAfterLastLine ?? false;
         state.selectedClip = snap.selectedClip ? { ...snap.selectedClip } : null;
         state.lines = snap.lines.map(l => ({ ...l }));
         state.bgClips = snap.bgClips.map(c => ({ ...c }));
@@ -1647,8 +1653,11 @@
       const activeChar = activeItem
         ? state.characters.find(c => c.id === activeItem.line.charId) || state.characters[0]
         : state.characters[0];
+      const lastLineEnd = items.reduce((m, it) => Math.max(m, it.end), 0);
+      const isAfterLastLine = state.hideCharAfterLastLine && items.length > 0 && timeSec > lastLineEnd;
       const hideChar = activeItems.some(it => it.line.hideChar)
-        || (activeBg?.clip?.type === 'image' && activeBg.clip.hideChar);
+        || (activeBg?.clip?.type === 'image' && activeBg.clip.hideChar)
+        || isAfterLastLine;
 
       const showAll = state.charDisplayMode === 'all' || (state.charDisplayMode === 'auto' && state.aspect === '16:9');
       const drawSingleChar = (c, overrideX = null) => {
@@ -4211,7 +4220,14 @@
       scheduleSaveProject();
     };
     document.getElementById('charDisplayMode').onchange = e => {
+      pushUndoState();
       state.charDisplayMode = e.target.value;
+      renderFrame(state.currentTime);
+      scheduleSaveProject();
+    };
+    document.getElementById('hideCharAfterLastLine').onchange = e => {
+      pushUndoState();
+      state.hideCharAfterLastLine = e.target.checked;
       renderFrame(state.currentTime);
       scheduleSaveProject();
     };
@@ -4518,6 +4534,7 @@
       document.getElementById('speechSpeed').value = state.speechSpeed ?? 1.0;
       document.getElementById('charScale').value = state.charScale;
       document.getElementById('charDisplayMode').value = state.charDisplayMode;
+      document.getElementById('hideCharAfterLastLine').checked = !!state.hideCharAfterLastLine;
     }
 
     async function saveCharactersToDB() {
@@ -4554,6 +4571,7 @@
           speechSpeed: state.speechSpeed,
           charScale: state.charScale,
           charDisplayMode: state.charDisplayMode,
+          hideCharAfterLastLine: !!state.hideCharAfterLastLine,
           ttsProvider: document.getElementById('ttsProvider').value,
           lines: state.lines.map(l => ({
             id: l.id,
@@ -4657,6 +4675,7 @@
           state.speechSpeed = savedProj.speechSpeed ?? 1.0;
           state.charScale = savedProj.charScale ?? 1.0;
           state.charDisplayMode = savedProj.charDisplayMode || 'auto';
+          state.hideCharAfterLastLine = savedProj.hideCharAfterLastLine ?? false;
           if (savedProj.ttsProvider) {
             const sel = document.getElementById('ttsProvider');
             sel.value = savedProj.ttsProvider;
@@ -4822,6 +4841,7 @@
       state.speechSpeed = 1.0;
       state.charScale = 1.0;
       state.charDisplayMode = 'auto';
+      state.hideCharAfterLastLine = false;
       state.currentTime = 0;
       state.lines = JSON.parse(JSON.stringify(DEFAULT_LINES));
       document.getElementById('bgImageInput').value = '';
