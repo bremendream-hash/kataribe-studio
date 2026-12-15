@@ -490,6 +490,11 @@
       border-color: #c084fc;
       color: #f3e8ff;
     }
+    .mt-clip.type-image {
+      background: rgba(16, 185, 129, 0.28);
+      border-color: #34d399;
+      color: #d1fae5;
+    }
     .mt-trim-handle {
       position: absolute;
       top: 0;
@@ -985,8 +990,19 @@
         <button class="btn btn-sm mt-edit-only" id="btnMtSplit" title="再生ヘッドの位置で選択中の動画・音素材を分割">✂️ 分割</button>
         <button class="btn btn-sm btn-danger mt-edit-only" id="btnMtDelete" title="選択中のクリップを削除">🗑️ 削除</button>
         <button class="btn btn-sm mt-edit-only" id="btnMtAddVideo" title="動画素材を追加">🎬 動画追加</button>
+        <button class="btn btn-sm mt-edit-only" id="btnMtAddImage" title="場面転換やエンドカード用の画像をタイムラインに追加">🖼️ 画像追加</button>
+        <input type="file" id="imageClipInput" accept="image/*" multiple style="display:none;" />
         <button class="btn btn-sm mt-edit-only" id="btnMtAddAudio" title="効果音・BGM素材をタイムラインに追加">🔊 音素材追加</button>
         <input type="file" id="audioClipInput" accept="audio/*" multiple style="display:none;" />
+        <div id="mtSelectedImageCtrl" class="mt-edit-only" style="display:none;align-items:center;gap:6px;margin-left:4px;font-size:11px;color:var(--muted);">
+          <span>表示秒数</span>
+          <input type="number" id="mtImageDur" min="0.2" max="300" step="0.1" value="3.0" style="width:56px;padding:2px 4px;font-size:11px;" title="画像の表示秒数(秒)" />
+          <span>表示</span>
+          <select id="mtImageFit" style="width:auto;padding:2px 4px;font-size:11px;" title="画像のフィット方法">
+            <option value="cover">全体(切り抜き)</option>
+            <option value="contain">全体を収める</option>
+          </select>
+        </div>
         <div id="mtSelectedAudioCtrl" class="mt-edit-only" style="display:none;align-items:center;gap:6px;margin-left:4px;font-size:11px;color:var(--muted);">
           <span>音量</span>
           <input type="range" id="mtAudioVol" min="0" max="1.5" step="0.05" value="0.8" style="width:64px;" />
@@ -1012,6 +1028,7 @@
         <div class="mt-labels">
           <div class="mt-label-ruler">時間軸</div>
           <div class="mt-label-row">🎥 動画</div>
+          <div class="mt-label-row">🖼️ 画像</div>
           <div class="mt-label-row">💬 セリフ</div>
           <div class="mt-label-row">🔊 音素材</div>
         </div>
@@ -1019,6 +1036,7 @@
           <div class="mt-canvas" id="mtCanvas">
             <div class="mt-ruler" id="mtRuler"></div>
             <div class="mt-track" id="mtTrackVideo"></div>
+            <div class="mt-track" id="mtTrackImage"></div>
             <div class="mt-track" id="mtTrackScript"></div>
             <div class="mt-track" id="mtTrackAudio"></div>
             <div class="mt-playhead" id="mtPlayhead" style="left:0px;">
@@ -1042,6 +1060,7 @@
       bgImageBlob: null,
       bgClips: [],
       audioClips: [],
+      imageClips: [],
       bgVideoMuted: true,
       matchBgVideoDuration: false,
       bgVideoLoop: true,
@@ -1145,6 +1164,7 @@
     const mtCanvasEl = document.getElementById('mtCanvas');
     const mtRulerEl = document.getElementById('mtRuler');
     const mtTrackVideoEl = document.getElementById('mtTrackVideo');
+    const mtTrackImageEl = document.getElementById('mtTrackImage');
     const mtTrackScriptEl = document.getElementById('mtTrackScript');
     const mtTrackAudioEl = document.getElementById('mtTrackAudio');
     const mtPlayheadEl = document.getElementById('mtPlayhead');
@@ -1327,6 +1347,10 @@
       }
       for (const ac of state.audioClips) {
         const end = (Number(ac.startTime) || 0) + getAudioClipLen(ac);
+        if (end > total) total = end;
+      }
+      for (const ic of state.imageClips) {
+        const end = (Number(ic.startTime) || 0) + Math.max(0.2, Number(ic.duration) || 3);
         if (end > total) total = end;
       }
       return { items, total };
@@ -1532,6 +1556,25 @@
       } else if (activeChar) {
         const useCenter = state.charDisplayMode === 'auto' && state.aspect === '9:16';
         drawSingleChar(activeChar, useCenter ? 0.5 : null);
+      }
+
+      // Inserted Image Clips (Scene Transition / End Card)
+      const activeImgClip = [...state.imageClips].reverse().find(ic => {
+        if (!ic.img) return false;
+        const st = Number(ic.startTime) || 0;
+        const dur = Math.max(0.2, Number(ic.duration) || 3);
+        return timeSec >= st && timeSec < st + dur;
+      });
+      if (activeImgClip) {
+        const img = activeImgClip.img;
+        ctx.fillStyle = state.bgColor;
+        ctx.fillRect(0, 0, W, H);
+        const fit = activeImgClip.fitMode === 'contain'
+          ? Math.min(W / img.width, H / img.height)
+          : Math.max(W / img.width, H / img.height);
+        const dw = img.width * fit;
+        const dh = img.height * fit;
+        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
       }
 
       // Subtitle
@@ -2554,6 +2597,24 @@
 
     // ===== Multi-Track Timeline (CapCut / Canva style) =====
     function updateMtSelectedControls() {
+      const imgCtrl = document.getElementById('mtSelectedImageCtrl');
+      const imgDurInput = document.getElementById('mtImageDur');
+      const imgFitSelect = document.getElementById('mtImageFit');
+      if (imgCtrl) {
+        if (state.selectedClip && state.selectedClip.type === 'image') {
+          const ic = state.imageClips.find(i => i.id === state.selectedClip.id);
+          if (ic) {
+            imgCtrl.style.display = 'flex';
+            if (imgDurInput) imgDurInput.value = Number(ic.duration || 3).toFixed(1);
+            if (imgFitSelect) imgFitSelect.value = ic.fitMode || 'cover';
+          } else {
+            imgCtrl.style.display = 'none';
+          }
+        } else {
+          imgCtrl.style.display = 'none';
+        }
+      }
+
       const ctrl = document.getElementById('mtSelectedAudioCtrl');
       const volInput = document.getElementById('mtAudioVol');
       const volLabel = document.getElementById('mtAudioVolLabel');
@@ -2573,6 +2634,35 @@
         }
       }
       ctrl.style.display = 'none';
+    }
+
+    function addImageClipFromFile(blob, savedMeta = null) {
+      return new Promise(resolve => {
+        const img = new Image();
+        const url = URL.createObjectURL(blob);
+        img.onload = () => {
+          const clip = {
+            id: savedMeta?.id || crypto.randomUUID(),
+            name: savedMeta?.name || blob.name || `画像${state.imageClips.length + 1}`,
+            blob,
+            img,
+            startTime: savedMeta?.startTime ?? Math.max(0, state.currentTime || 0),
+            duration: Math.max(0.2, Number(savedMeta?.duration) || 3.0),
+            fitMode: savedMeta?.fitMode || 'cover'
+          };
+          state.imageClips.push(clip);
+          state.selectedClip = { type: 'image', id: clip.id };
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+          resolve(clip);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          showToast('画像ファイルの読み込みに失敗しました');
+          resolve(null);
+        };
+        img.src = url;
+      });
     }
 
     function addAudioClipFromFile(blob, savedMeta = null) {
@@ -2700,6 +2790,33 @@
         renderMultiTrackTimeline();
         scheduleSaveMedia();
         showToast('音素材クリップを分割しました');
+      } else if (sel.type === 'image') {
+        const idx = state.imageClips.findIndex(i => i.id === sel.id);
+        if (idx === -1) return;
+        const ic = state.imageClips[idx];
+        const dur = Math.max(0.2, Number(ic.duration) || 3);
+        const clipStart = Number(ic.startTime) || 0;
+        const offset = t - clipStart;
+        if (offset <= 0.15 || offset >= dur - 0.15) {
+          showToast('再生ヘッドを画像クリップの内側に合わせてから分割してください');
+          return;
+        }
+        ic.duration = offset;
+        const ic2 = {
+          id: crypto.randomUUID(),
+          name: `${ic.name} (2)`,
+          blob: ic.blob,
+          img: ic.img,
+          startTime: clipStart + offset,
+          duration: Math.max(0.2, dur - offset),
+          fitMode: ic.fitMode || 'cover'
+        };
+        state.imageClips.splice(idx + 1, 0, ic2);
+        state.selectedClip = { type: 'image', id: ic2.id };
+        renderMultiTrackTimeline();
+        renderFrame(state.currentTime);
+        scheduleSaveMedia();
+        showToast('画像クリップを分割しました');
       } else {
         showToast('セリフの分割は下の台本リストから行を追加してください');
       }
@@ -2726,6 +2843,20 @@
           renderFrame(state.currentTime);
           scheduleSaveMedia();
           showToast('動画クリップを削除しました');
+        }
+      } else if (sel.type === 'image') {
+        const idx = state.imageClips.findIndex(i => i.id === sel.id);
+        if (idx !== -1) {
+          const [removed] = state.imageClips.splice(idx, 1);
+          if (removed?.img?.src) {
+            const usedElsewhere = state.imageClips.some(x => x.img && x.img.src === removed.img.src);
+            if (!usedElsewhere) URL.revokeObjectURL(removed.img.src);
+          }
+          state.selectedClip = null;
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+          scheduleSaveMedia();
+          showToast('画像クリップを削除しました');
         }
       } else if (sel.type === 'audio') {
         const idx = state.audioClips.findIndex(a => a.id === sel.id);
@@ -2774,7 +2905,7 @@
     }
 
     function renderMultiTrackTimeline() {
-      if (!mtRulerEl || !mtTrackVideoEl || !mtTrackScriptEl || !mtTrackAudioEl) return;
+      if (!mtRulerEl || !mtTrackVideoEl || !mtTrackImageEl || !mtTrackScriptEl || !mtTrackAudioEl) return;
       const px = state.pxPerSec || 50;
       const { items, total } = computeTimeline();
       const bgTotal = getTotalBgClipsDuration();
@@ -3199,6 +3330,123 @@
         mtTrackAudioEl.appendChild(clipEl);
       });
 
+      // 4. Image Track (Scene transitions / End cards)
+      mtTrackImageEl.innerHTML = '';
+      state.imageClips.forEach(ic => {
+        const dur = Math.max(0.2, Number(ic.duration) || 3);
+        const startT = Math.max(0, Number(ic.startTime) || 0);
+        const isSel = state.selectedClip?.type === 'image' && state.selectedClip?.id === ic.id;
+        const clipEl = document.createElement('div');
+        clipEl.className = 'mt-clip type-image' + (isSel ? ' selected' : '');
+        clipEl.style.left = `${startT * px}px`;
+        clipEl.style.width = `${Math.max(18, dur * px)}px`;
+        clipEl.title = `${ic.name} (${dur.toFixed(1)}s) - ドラッグで移動 / 左右端で表示秒数変更`;
+        clipEl.innerHTML = `
+          <div class="mt-trim-handle left"></div>
+          <span style="overflow:hidden;text-overflow:ellipsis;pointer-events:none;position:relative;z-index:1;">🖼️ ${ic.name} (${dur.toFixed(1)}s)</span>
+          <div class="mt-trim-handle right"></div>
+        `;
+
+        const leftH = clipEl.querySelector('.mt-trim-handle.left');
+        const rightH = clipEl.querySelector('.mt-trim-handle.right');
+
+        leftH.onpointerdown = e => {
+          e.stopPropagation();
+          state.selectedClip = { type: 'image', id: ic.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          const origStart = Number(ic.startTime) || 0;
+          const origDur = Math.max(0.2, Number(ic.duration) || 3);
+          const origEnd = origStart + origDur;
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            const nextStart = Math.max(0, Math.min(origEnd - 0.2, origStart + dt));
+            ic.startTime = nextStart;
+            ic.duration = Math.max(0.2, origEnd - nextStart);
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            scheduleSaveMedia();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        rightH.onpointerdown = e => {
+          e.stopPropagation();
+          state.selectedClip = { type: 'image', id: ic.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          const origDur = Math.max(0.2, Number(ic.duration) || 3);
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            ic.duration = Math.max(0.2, origDur + dt);
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            scheduleSaveMedia();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        clipEl.onpointerdown = e => {
+          if (e.target.classList.contains('mt-trim-handle')) return;
+          e.stopPropagation();
+          state.selectedClip = { type: 'image', id: ic.id };
+          updateMtSelectedControls();
+          const startX = e.clientX;
+          const origStart = Number(ic.startTime) || 0;
+          let moved = false;
+          let ghost = null;
+          const snapTargets = [0, state.currentTime, ...items.map(it => it.start), ...items.map(it => it.end)];
+          const onMove = ev => {
+            const dt = (ev.clientX - startX) / px;
+            if (!moved && Math.abs(ev.clientX - startX) > 4) {
+              moved = true;
+              clipEl.classList.add('dragging-source');
+              ghost = createDragGhost(`🖼️ ${ic.name}`, 'rgba(16, 185, 129, 0.9)', '#6ee7b7');
+            }
+            if (!moved) return;
+            let nextStart = Math.max(0, origStart + dt);
+            for (const st of snapTargets) {
+              if (Math.abs(nextStart - st) < 0.15) {
+                nextStart = st;
+                break;
+              }
+            }
+            ic.startTime = nextStart;
+            ghost.style.left = `${ev.clientX + 12}px`;
+            ghost.style.top = `${ev.clientY - 16}px`;
+            ghost.textContent = `🖼️ ${ic.name} (${nextStart.toFixed(1)}s〜)`;
+            renderMultiTrackTimeline();
+            renderFrame(state.currentTime);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            if (ghost) ghost.remove();
+            clipEl.classList.remove('dragging-source');
+            if (moved) {
+              scheduleSaveMedia();
+            } else {
+              seekTimelineToClientX(e.clientX);
+              renderMultiTrackTimeline();
+            }
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+
+        mtTrackImageEl.appendChild(clipEl);
+      });
+
       updateMtSelectedControls();
     }
 
@@ -3218,6 +3466,19 @@
       document.getElementById('btnMtSplit').onclick = splitSelectedClipAtPlayhead;
       document.getElementById('btnMtDelete').onclick = deleteSelectedClip;
       document.getElementById('btnMtAddVideo').onclick = () => document.getElementById('bgVideoInput').click();
+      document.getElementById('btnMtAddImage').onclick = () => document.getElementById('imageClipInput').click();
+      document.getElementById('imageClipInput').onchange = async e => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+        let cursorT = Math.max(0, state.currentTime || 0);
+        for (const f of files) {
+          const added = await addImageClipFromFile(f, { startTime: cursorT, duration: 3.0 });
+          if (added) cursorT += added.duration;
+        }
+        e.target.value = '';
+        scheduleSaveMedia();
+        showToast(`${files.length}枚の画像をタイムラインに追加しました`);
+      };
       document.getElementById('btnMtAddAudio').onclick = () => document.getElementById('audioClipInput').click();
       document.getElementById('audioClipInput').onchange = async e => {
         const files = Array.from(e.target.files || []);
@@ -3240,6 +3501,26 @@
       document.getElementById('mtZoom').oninput = e => applyZoomPct(parseInt(e.target.value, 10) || 100);
       document.getElementById('btnMtZoomOut').onclick = () => applyZoomPct(Math.round(((state.pxPerSec || 50) / 50) * 100) - 5);
       document.getElementById('btnMtZoomIn').onclick = () => applyZoomPct(Math.round(((state.pxPerSec || 50) / 50) * 100) + 5);
+
+      document.getElementById('mtImageDur').oninput = e => {
+        if (!state.selectedClip || state.selectedClip.type !== 'image') return;
+        const ic = state.imageClips.find(i => i.id === state.selectedClip.id);
+        if (!ic) return;
+        const v = parseFloat(e.target.value);
+        if (!Number.isFinite(v)) return;
+        ic.duration = Math.max(0.2, v);
+        renderMultiTrackTimeline();
+        renderFrame(state.currentTime);
+        scheduleSaveMedia();
+      };
+      document.getElementById('mtImageFit').onchange = e => {
+        if (!state.selectedClip || state.selectedClip.type !== 'image') return;
+        const ic = state.imageClips.find(i => i.id === state.selectedClip.id);
+        if (!ic) return;
+        ic.fitMode = e.target.value;
+        renderFrame(state.currentTime);
+        scheduleSaveMedia();
+      };
 
       document.getElementById('mtAudioVol').oninput = e => {
         if (!state.selectedClip || state.selectedClip.type !== 'audio') return;
@@ -3268,7 +3549,7 @@
       };
 
       // Pan timeline horizontally by dragging empty track area
-      [mtTrackVideoEl, mtTrackScriptEl, mtTrackAudioEl].forEach(trackEl => {
+      [mtTrackVideoEl, mtTrackImageEl, mtTrackScriptEl, mtTrackAudioEl].forEach(trackEl => {
         trackEl.onpointerdown = e => {
           if (e.target !== trackEl) return;
           const startX = e.clientX;
@@ -4166,6 +4447,14 @@
             fadeIn: ac.fadeIn ?? 0,
             fadeOut: ac.fadeOut ?? 0
           })),
+          imageClips: state.imageClips.map(ic => ({
+            id: ic.id,
+            name: ic.name,
+            blob: ic.blob,
+            startTime: ic.startTime,
+            duration: ic.duration,
+            fitMode: ic.fitMode || 'cover'
+          })),
           lineAudioMap
         };
         const tx = db.transaction('settings', 'readwrite');
@@ -4272,6 +4561,13 @@
               }
             }
           }
+          if (Array.isArray(savedMedia.imageClips) && savedMedia.imageClips.length > 0) {
+            for (const icMeta of savedMedia.imageClips) {
+              if (icMeta && icMeta.blob) {
+                await addImageClipFromFile(icMeta.blob, icMeta);
+              }
+            }
+          }
           if (savedMedia.lineAudioMap) {
             for (const line of state.lines) {
               const raw = savedMedia.lineAudioMap[line.id];
@@ -4347,6 +4643,7 @@
       });
       state.bgClips = [];
       state.audioClips = [];
+      state.imageClips = [];
       state.selectedClip = null;
       state.bgVideoMuted = true;
       state.matchBgVideoDuration = false;
