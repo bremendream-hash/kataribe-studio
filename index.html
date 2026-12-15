@@ -788,6 +788,9 @@
           <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
             <input type="checkbox" id="matchBgVideoDur" style="width:auto;" /> 背景動画の合計長さまで再生・書き出し
           </label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px;">
+            <input type="checkbox" id="bgVideoLoop" checked style="width:auto;" /> 背景動画を自動ループする
+          </label>
           <div class="hint" id="bgVideoInfo" style="margin-top:4px;color:var(--accent-2);"></div>
         </div>
 
@@ -1041,6 +1044,7 @@
       audioClips: [],
       bgVideoMuted: true,
       matchBgVideoDuration: false,
+      bgVideoLoop: true,
       bgmBuffer: null,
       bgmRaw: null,
       voiceVolume: 1.0,
@@ -1285,16 +1289,18 @@
       if (valid.length === 0) return null;
       const totalDur = valid.reduce((sum, c) => sum + getBgClipLen(c), 0);
       if (totalDur <= 0) return null;
-      const t = state.matchBgVideoDuration
-        ? Math.min(Math.max(0, timeSec), Math.max(0, totalDur - 0.001))
-        : (Math.max(0, timeSec) % totalDur);
+      const shouldLoop = state.bgVideoLoop && !state.matchBgVideoDuration;
+      const ended = !shouldLoop && timeSec >= totalDur;
+      const t = shouldLoop
+        ? (Math.max(0, timeSec) % totalDur)
+        : Math.min(Math.max(0, timeSec), Math.max(0, totalDur - 0.001));
       let acc = 0;
       for (const c of valid) {
         const len = getBgClipLen(c);
         if (t < acc + len || c === valid[valid.length - 1]) {
           const localOffset = Math.min(Math.max(0, len - 0.04), Math.max(0, t - acc));
           const videoTime = (Number(c.trimStart) || 0) + localOffset;
-          return { clip: c, videoTime };
+          return { clip: c, videoTime, ended };
         }
         acc += len;
       }
@@ -1628,7 +1634,7 @@
     function syncBgClipPlayback(timeSec, ctxAudio, destNode) {
       const active = getActiveBgClipAt(timeSec);
       if (!active) return;
-      const { clip, videoTime } = active;
+      const { clip, videoTime, ended } = active;
       const vid = clip.video;
       if (state._playingBgClipId !== clip.id) {
         state.bgClips.forEach(c => {
@@ -1637,7 +1643,12 @@
         state._playingBgClipId = clip.id;
         ensureBgClipAudio(vid, ctxAudio, destNode);
         try { vid.currentTime = videoTime; } catch {}
-        vid.play().catch(() => {});
+        if (!ended) vid.play().catch(() => {});
+      } else if (ended) {
+        if (!vid.paused) vid.pause();
+        if (Math.abs(vid.currentTime - videoTime) > 0.08) {
+          try { vid.currentTime = videoTime; } catch {}
+        }
       } else {
         if (vid.paused) vid.play().catch(() => {});
         if (Math.abs(vid.currentTime - videoTime) > 0.45) {
@@ -1647,7 +1658,7 @@
 
       // Pre-seek next clip 1.2s before current clip ends to avoid transition lag
       const clipEnd = Number.isFinite(clip.trimEnd) ? clip.trimEnd : clip.duration;
-      if (clipEnd - videoTime <= 1.2) {
+      if (!ended && clipEnd - videoTime <= 1.2) {
         const nextActive = getActiveBgClipAt(timeSec + 1.25);
         if (nextActive && nextActive.clip.id !== clip.id && nextActive.clip.video) {
           const nVid = nextActive.clip.video;
@@ -2261,14 +2272,16 @@
       if (provider === 'webspeech') {
         line.duration = Math.max(2.0, line.text.length * 0.22 + 0.6);
         line.status = '標準音声(試聴)';
-        if (silentRender) updateLineStatusBadge(line);
-        else renderScript();
+        updateLineStatusBadge(line);
+        if (!silentRender) {
+          renderMultiTrackTimeline();
+          renderFrame(state.currentTime);
+        }
         return;
       }
 
       line.status = '生成中...';
-      if (silentRender) updateLineStatusBadge(line);
-      else renderScript();
+      updateLineStatusBadge(line);
 
       try {
         let arrayBuf = null;
@@ -2291,8 +2304,7 @@
                 if (errJson.retryAfter) waitSec = Number(errJson.retryAfter) + 0.8;
               } catch {}
               line.status = `待機(${Math.ceil(waitSec)}s)...`;
-              if (silentRender) updateLineStatusBadge(line);
-              else renderScript();
+              updateLineStatusBadge(line);
               await sleep(waitSec * 1000);
               continue;
             }
@@ -2362,10 +2374,9 @@
         line.status = '失敗(ファイル可)';
         if (!silentRender) showToast(`音声生成エラー: ${err.message}`);
       }
-      if (silentRender) {
-        updateLineStatusBadge(line);
-      } else {
-        renderScript();
+      updateLineStatusBadge(line);
+      if (!silentRender) {
+        renderMultiTrackTimeline();
         renderFrame(state.currentTime);
       }
     }
@@ -3312,6 +3323,7 @@
     })();
 
     function renderScript() {
+      const prevScrollTop = scriptListEl.scrollTop;
       const { items } = computeTimeline();
       scriptListEl.innerHTML = '';
       renderMultiTrackTimeline();
@@ -3443,6 +3455,7 @@
 
         scriptListEl.appendChild(row);
       });
+      scriptListEl.scrollTop = prevScrollTop;
     }
 
     // ===== Event Bindings =====
@@ -3653,6 +3666,11 @@
       renderFrame(state.currentTime);
       scheduleSaveProject();
     };
+    document.getElementById('bgVideoLoop').onchange = e => {
+      state.bgVideoLoop = e.target.checked;
+      renderFrame(state.currentTime);
+      scheduleSaveProject();
+    };
     document.getElementById('btnClearBgMedia').onclick = () => {
       state.bgImage = null;
       state.bgImageBlob = null;
@@ -3778,19 +3796,40 @@
     };
 
     document.getElementById('btnAddLine').onclick = () => {
-      state.lines.push({
+      let nextCharId = state.characters[0]?.id || '';
+      if (state.characters.length > 1 && state.lines.length > 0) {
+        const prevCharId = state.lines[state.lines.length - 1].charId;
+        const prevIdx = state.characters.findIndex(c => c.id === prevCharId);
+        if (prevIdx >= 0) {
+          nextCharId = state.characters[(prevIdx + 1) % state.characters.length].id;
+        } else {
+          const other = state.characters.find(c => c.id !== prevCharId);
+          if (other) nextCharId = other.id;
+        }
+      }
+      const newLine = {
         id: crypto.randomUUID(),
-        charId: state.characters[0]?.id || '',
+        charId: nextCharId,
         text: '新しいセリフです。',
         duration: 2.5,
         audioBuffer: null,
         audioRaw: null,
         envelope: [],
         status: '未生成'
-      });
+      };
+      state.lines.push(newLine);
       renderScript();
       renderFrame(state.currentTime);
       scheduleSaveProject();
+      const newRow = scriptListEl.querySelector(`.script-row[data-line-id="${newLine.id}"]`);
+      if (newRow) {
+        newRow.scrollIntoView({ block: 'nearest' });
+        const ta = newRow.querySelector('.inp-text');
+        if (ta) {
+          ta.focus();
+          ta.select();
+        }
+      }
     };
 
     let isGeneratingAll = false;
@@ -4030,6 +4069,7 @@
       document.getElementById('bgVideoVolLabel').textContent = `${Math.round(state.bgVideoVolume * 100)}%`;
       document.getElementById('bgVideoMute').checked = state.bgVideoMuted;
       document.getElementById('matchBgVideoDur').checked = state.matchBgVideoDuration;
+      document.getElementById('bgVideoLoop').checked = state.bgVideoLoop;
       document.getElementById('subSize').value = state.subSize;
       document.getElementById('subPos').value = state.subPos;
       document.getElementById('gapSec').value = state.gapSec;
@@ -4060,6 +4100,7 @@
           bgColor: state.bgColor,
           bgVideoMuted: state.bgVideoMuted,
           matchBgVideoDuration: state.matchBgVideoDuration,
+          bgVideoLoop: state.bgVideoLoop,
           voiceVolume: state.voiceVolume,
           bgmVolume: state.bgmVolume,
           bgmFadeIn: state.bgmFadeIn ?? 0,
@@ -4157,6 +4198,7 @@
           state.bgColor = savedProj.bgColor || '#1b2838';
           state.bgVideoMuted = savedProj.bgVideoMuted ?? true;
           state.matchBgVideoDuration = savedProj.matchBgVideoDuration ?? false;
+          state.bgVideoLoop = savedProj.bgVideoLoop ?? true;
           state.voiceVolume = savedProj.voiceVolume ?? 1.0;
           state.bgmVolume = savedProj.bgmVolume ?? 0.2;
           state.bgmFadeIn = savedProj.bgmFadeIn ?? 0;
@@ -4308,6 +4350,7 @@
       state.selectedClip = null;
       state.bgVideoMuted = true;
       state.matchBgVideoDuration = false;
+      state.bgVideoLoop = true;
       state.bgmBuffer = null;
       state.bgmRaw = null;
       state.voiceVolume = 1.0;
